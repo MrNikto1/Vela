@@ -1,0 +1,121 @@
+// ============================================================
+// Voice/Video Service — PostgreSQL Schema (dbdiagram.io)
+// ============================================================
+
+Table calls {
+  id              UUID          [pk, default: `gen_random_uuid()`]
+  room_id         VARCHAR(100)  [not null, unique]
+  chat_id         UUID          // linked chat/channel
+  call_type       VARCHAR(20)   [not null]  // audio, video, screen_share
+  status          VARCHAR(20)   [not null, default: `'pending'`]  // pending, active, ended, missed
+  initiator_id    UUID          [not null]
+  quality_mode    VARCHAR(20)   [not null, default: `'auto'`]  // auto, voice, hd, full_hd
+  max_participants SMALLINT     [not null, default: 2]
+  started_at      TIMESTAMPTZ
+  ended_at        TIMESTAMPTZ
+  duration_sec    INT32         [not null, default: 0]
+  deleted_at      TIMESTAMPTZ
+  created_at      TIMESTAMPTZ   [not null, default: `now()`]
+
+  indexes {
+    (room_id)
+    (chat_id)
+    (initiator_id)
+  }
+}
+
+Table call_participants {
+  call_id       UUID          [not null]
+  user_id       UUID          [not null]
+  role          VARCHAR(20)   [not null, default: `'participant'`]  // participant, host, presenter
+  joined_at     TIMESTAMPTZ   [not null, default: `now()`]
+  left_at       TIMESTAMPTZ
+  duration_sec  INT32         [not null, default: 0]
+  audio_enabled  BOOLEAN      [not null, default: true]
+  video_enabled  BOOLEAN      [not null, default: true]
+  screen_shared  BOOLEAN      [not null, default: false]
+  connection_score FLOAT32    // WebRTC connection quality (0-1)
+  is_muted_by_host BOOLEAN    [not null, default: false]
+
+  indexes {
+    (call_id, user_id) [unique]
+    (user_id)
+  }
+}
+
+Table call_device_events {
+  id            BIGSERIAL     [pk]
+  call_id       UUID          [not null]
+  user_id       UUID          [not null]
+  event_type    VARCHAR(30)   [not null]  // mic_toggle, cam_toggle, screen_share_start,
+                                          // screen_share_stop, device_switch, raised_hand
+  device_label  VARCHAR(200)
+  metadata      JSONB
+  created_at    TIMESTAMPTZ   [not null, default: `now()`]
+
+  indexes {
+    (call_id, created_at)
+    (user_id, created_at)
+  }
+}
+
+Table turn_credentials {
+  id            UUID          [pk, default: `gen_random_uuid()`]
+  user_id       UUID          [not null]
+  username      VARCHAR(100)  [not null]
+  credential    TEXT          [not null]  // TURN password/token
+  realm         VARCHAR(100)  [not null]
+  urls          TEXT[]        [not null]  // ["turn:turn.example.com:3478", "turns:turn.example.com:5349"]
+  ttl_sec       INT32         [not null, default: 3600]
+  expires_at    TIMESTAMPTZ   [not null]
+  created_at    TIMESTAMPTZ   [not null, default: `now()`]
+
+  indexes {
+    (user_id)
+    (expires_at)
+  }
+}
+
+Table call_recordings {
+  id              UUID          [pk, default: `gen_random_uuid()`]
+  call_id         UUID          [not null]
+  started_by      UUID          [not null]
+  status          VARCHAR(20)   [not null, default: `'recording'`]  // recording, completed, failed
+  file_url        TEXT
+  file_size       BIGINT
+  duration_sec    INT32
+  mime_type       VARCHAR(50)
+  storage_path    TEXT
+  started_at      TIMESTAMPTZ   [not null, default: `now()`]
+  completed_at    TIMESTAMPTZ
+  created_at      TIMESTAMPTZ   [not null, default: `now()`]
+
+  indexes {
+    (call_id)
+    (started_by)
+  }
+}
+
+Table peer_connection_logs {
+  id              BIGSERIAL     [pk]
+  call_id         UUID          [not null]
+  user_id         UUID          [not null]
+  ice_candidate   TEXT
+  sdp_type        VARCHAR(10)   // offer, answer
+  sdp_content     TEXT
+  connection_state VARCHAR(30)  // new, checking, connected, completed, failed, disconnected, closed
+  ice_state       VARCHAR(30)
+  latency_ms      INT32
+  created_at      TIMESTAMPTZ   [not null, default: `now()`]
+
+  indexes {
+    (call_id, user_id)
+  }
+}
+
+// ===== Relationships =====
+
+Ref: calls.id > call_participants.call_id
+Ref: calls.id > call_recordings.call_id
+Ref: calls.id > peer_connection_logs.call_id
+Ref: calls.id > call_device_events.call_id

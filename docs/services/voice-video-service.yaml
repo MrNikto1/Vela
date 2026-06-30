@@ -1,0 +1,770 @@
+openapi: 3.0.3
+info:
+  title: Vela Voice/Video Service API
+  description: |
+    Сервис аудио- и видеозвонков.
+    
+    **Функции:**
+    - Создание и управление звонками (audio/video/conference)
+    - WebRTC сигнализация (offer/answer/ICE)
+    - TURN-сервер для NAT traversal
+    - Управление устройствами (микрофон, камера, экран)
+    - Focus mode (ведущий управляет звуком участников)
+    - Поднятие руки
+    - Запись звонков
+    - E2E-шифрование для звонков
+  version: 2.0.0
+  contact:
+    name: Vela Team
+
+servers:
+  - url: http://localhost:8085/api/v1
+    description: Voice/Video Service
+  - url: http://localhost:8080/api/v1
+    description: API Gateway
+
+tags:
+  - name: Health
+  - name: Voice/Video Calls
+
+paths:
+  /health:
+    get:
+      tags: [Health]
+      summary: Health check
+      operationId: voiceHealthCheck
+      responses:
+        '200':
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: ok
+
+  /voice/active:
+    get:
+      tags: [Voice/Video Calls]
+      summary: Получить активный звонок
+      operationId: getActiveCall
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Активный звонок
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CallDTO'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: Нет активного звонка
+
+  /voice/call:
+    post:
+      tags: [Voice/Video Calls]
+      summary: Создать звонок
+      operationId: createCall
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateCallRequest'
+      responses:
+        '201':
+          description: Звонок создан
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CallDTO'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /voice/call/{id}/join:
+    post:
+      tags: [Voice/Video Calls]
+      summary: Присоединиться к звонку
+      operationId: joinCall
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Присоединились к звонку
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: Joined call
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /voice/call/{id}/leave:
+    post:
+      tags: [Voice/Video Calls]
+      summary: Покинуть звонок
+      operationId: leaveCall
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Покинули звонок
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: Left call
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /voice/call/{id}/end:
+    post:
+      tags: [Voice/Video Calls]
+      summary: Завершить звонок
+      operationId: endCall
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Звонок завершён
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: Call ended
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /voice/call/{id}/audio/toggle:
+    post:
+      tags: [Voice/Video Calls]
+      summary: Вкл/выкл микрофон
+      operationId: toggleAudio
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Микрофон переключён
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ParticipantDTO'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /voice/call/{id}/video/toggle:
+    post:
+      tags: [Voice/Video Calls]
+      summary: Вкл/выкл камеру
+      operationId: toggleVideo
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Камера переключена
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ParticipantDTO'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /voice/call/{id}/screen/toggle:
+    post:
+      tags: [Voice/Video Calls]
+      summary: Вкл/выкл демонстрацию экрана
+      operationId: toggleScreenShare
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Демонстрация экрана переключена
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ParticipantDTO'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /voice/call/{id}/focus/enable:
+    post:
+      tags: [Voice/Video Calls]
+      summary: Включить focus mode
+      operationId: enableFocusMode
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Focus mode включён
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: Focus mode enabled
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /voice/call/{id}/focus/disable:
+    post:
+      tags: [Voice/Video Calls]
+      summary: Выключить focus mode
+      operationId: disableFocusMode
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Focus mode выключен
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: Focus mode disabled
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /voice/call/{id}/hand/raise:
+    post:
+      tags: [Voice/Video Calls]
+      summary: Поднять руку
+      operationId: raiseHand
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Рука поднята
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: Hand raised
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /voice/call/{id}/hand/lower:
+    post:
+      tags: [Voice/Video Calls]
+      summary: Опустить руку
+      operationId: lowerHand
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Рука опущена
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: Hand lowered
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /voice/call/{id}/recording/start:
+    post:
+      tags: [Voice/Video Calls]
+      summary: Начать запись
+      operationId: startRecording
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Запись начата
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecordingDTO'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /voice/call/{id}/recording/stop:
+    post:
+      tags: [Voice/Video Calls]
+      summary: Остановить запись
+      operationId: stopRecording
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StopRecordingRequest'
+      responses:
+        '200':
+          description: Запись остановлена
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecordingDTO'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /voice/turn/credentials:
+    get:
+      tags: [Voice/Video Calls]
+      summary: Получить TURN-учётные данные
+      operationId: getTURNCredentials
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: TURN credentials
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TURNDTO'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /voice/signal:
+    post:
+      tags: [Voice/Video Calls]
+      summary: WebRTC сигнализация
+      operationId: webrtcSignal
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SignalRequest'
+      responses:
+        '200':
+          description: Сигнал обработан
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: Signal sent
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /voice/e2e/keys/exchange:
+    post:
+      tags: [Voice/Video Calls]
+      summary: Обмен E2E-ключами
+      operationId: exchangeE2EKeys
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - publicKey
+              properties:
+                publicKey:
+                  type: string
+      responses:
+        '200':
+          description: Ключи обменяны
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: Keys exchanged
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /voice/e2e/keys/public/{userId}:
+    get:
+      tags: [Voice/Video Calls]
+      summary: Получить публичный E2E-ключ пользователя
+      operationId: getE2EPublicKey
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Публичный ключ
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  userId:
+                    type: string
+                    format: uuid
+                  publicKey:
+                    type: string
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /voice/e2e/signal/encrypted:
+    post:
+      tags: [Voice/Video Calls]
+      summary: Отправить зашифрованный сигнал
+      operationId: sendEncryptedSignal
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EncryptedSignalRequest'
+      responses:
+        '200':
+          description: Сигнал отправлен
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: Encrypted signal sent
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  responses:
+    BadRequest:
+      description: Bad Request
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Unauthorized:
+      description: Unauthorized
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    NotFound:
+      description: Not Found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+
+  schemas:
+    ErrorResponse:
+      type: object
+      properties:
+        error:
+          type: string
+        message:
+          type: string
+        code:
+          type: string
+
+    CreateCallRequest:
+      type: object
+      required:
+        - callType
+      properties:
+        chatId:
+          type: string
+          format: uuid
+          description: ID чата для звонка
+        callType:
+          type: string
+          enum: [audio, video, conference]
+        qualityMode:
+          type: string
+          enum: [auto, low, medium, high]
+          default: auto
+        maxParticipants:
+          type: integer
+          default: 0
+          description: 0 = без ограничений
+
+    CallDTO:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        roomId:
+          type: string
+        chatId:
+          type: string
+          format: uuid
+          nullable: true
+        callType:
+          type: string
+          enum: [audio, video, conference]
+        status:
+          type: string
+          enum: [created, active, ended, recording]
+        initiatorId:
+          type: string
+          format: uuid
+        qualityMode:
+          type: string
+        maxParticipants:
+          type: integer
+        durationSec:
+          type: integer
+        startedAt:
+          type: string
+          format: date-time
+          nullable: true
+        endedAt:
+          type: string
+          format: date-time
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+
+    ParticipantDTO:
+      type: object
+      properties:
+        userId:
+          type: string
+          format: uuid
+        role:
+          type: string
+          enum: [host, participant, listener]
+        joinedAt:
+          type: string
+          format: date-time
+        audioEnabled:
+          type: boolean
+        videoEnabled:
+          type: boolean
+        screenShared:
+          type: boolean
+        isMutedByHost:
+          type: boolean
+
+    TURNDTO:
+      type: object
+      properties:
+        username:
+          type: string
+        credential:
+          type: string
+        realm:
+          type: string
+        urls:
+          type: array
+          items:
+            type: string
+            format: uri
+        ttlSec:
+          type: integer
+        expiresAt:
+          type: string
+          format: date-time
+
+    RecordingDTO:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        callId:
+          type: string
+          format: uuid
+        startedBy:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [recording, completed, failed]
+        fileUrl:
+          type: string
+          format: uri
+          nullable: true
+        fileSize:
+          type: integer
+          nullable: true
+        durationSec:
+          type: integer
+          nullable: true
+        startedAt:
+          type: string
+          format: date-time
+        completedAt:
+          type: string
+          format: date-time
+          nullable: true
+
+    SignalRequest:
+      type: object
+      required:
+        - type
+      properties:
+        type:
+          type: string
+          enum: [offer, answer, ice_candidate]
+        sdp:
+          type: string
+        candidate:
+          type: string
+        targetId:
+          type: string
+          format: uuid
+
+    StopRecordingRequest:
+      type: object
+      required:
+        - fileUrl
+        - fileSize
+        - mimeType
+        - storagePath
+        - durationSec
+      properties:
+        fileUrl:
+          type: string
+          format: uri
+        fileSize:
+          type: integer
+        mimeType:
+          type: string
+        storagePath:
+          type: string
+        durationSec:
+          type: integer
+
+    EncryptedSignalRequest:
+      type: object
+      required:
+        - type
+        - encryptedPayload
+      properties:
+        type:
+          type: string
+          enum: [offer, answer, ice_candidate]
+        encryptedPayload:
+          type: string
+        targetId:
+          type: string
+          format: uuid

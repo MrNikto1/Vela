@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: voice-config
+  namespace: vela
+data:
+  SERVER_PORT: "8030"
+  DB_HOST: "postgres.vela.svc.cluster.local"
+  DB_PORT: "5432"
+  DB_SSLMODE: "disable"
+  REDIS_ADDRESS: "redis.vela.svc.cluster.local:6379"
+  REDIS_DB: "0"
+  TURN_TTL_SEC: "86400"
+  TURN_URLS: "turn:turn.example.com:3478"
+  TURN_REALM: "vela.chat"
+  ALLOWED_ORIGINS: "*"

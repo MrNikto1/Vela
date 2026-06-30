@@ -1,0 +1,33 @@
+# Environment files
+.env
+.env.*
+!.env.example
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Build
+/target/
+/build/
+
+# Dependencies
+vendor/
+
+# Logs
+*.log
+/logs/
+
+# Secrets
+**/secrets/
+**/certs/
+*.pem
+*.key
+*.crt

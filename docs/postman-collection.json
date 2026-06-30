@@ -1,0 +1,542 @@
+{
+  "info": {
+    "name": "Vela — Auth Service",
+    "description": "Коллекция для тестирования Auth Service платформы Vela.\n\n## Порядок тестирования:\n1. Register — создать пользователя\n2. Login — войти, получить accessToken (автоматически сохраняется)\n3. Остальные запросы используют сохранённый токен\n\n## Переменные окружения:\n- `{{base_url}}` — базовый URL сервиса\n- `{{email}}` — email тестового пользователя\n- `{{password}}` — пароль\n- `{{accessToken}}` — JWT access token (авто-сохранение)\n- `{{refreshToken}}` — refresh token (авто-сохранение)",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://localhost:8080",
+      "type": "string"
+    },
+    {
+      "key": "email",
+      "value": "test@vela.com",
+      "type": "string"
+    },
+    {
+      "key": "password",
+      "value": "TestPass123!",
+      "type": "string"
+    },
+    {
+      "key": "username",
+      "value": "testuser",
+      "type": "string"
+    },
+    {
+      "key": "displayName",
+      "value": "Test User",
+      "type": "string"
+    },
+    {
+      "key": "accessToken",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "refreshToken",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "wrongPasswordCount",
+      "value": "0",
+      "type": "string"
+    },
+    {
+      "key": "rateLimitEmail",
+      "value": "ratelimit-test@vela.com",
+      "type": "string"
+    },
+    {
+      "key": "inactiveEmail",
+      "value": "inactive-test@vela.com",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "1. Регистрация",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "if (pm.response.code === 201) {",
+              "    var json = pm.response.json();",
+              "    pm.collectionVariables.set('accessToken', json.accessToken);",
+              "    pm.collectionVariables.set('refreshToken', json.refreshToken);",
+              "    console.log('Токены сохранены');",
+              "}"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"email\": \"{{email}}\",\n  \"password\": \"{{password}}\",\n  \"username\": \"{{username}}\",\n  \"displayName\": \"{{displayName}}\",\n  \"userType\": \"User\"\n}"
+        },
+        "url": {
+          "raw": "{{base_url}}/api/v1/auth/register",
+          "host": ["{{base_url}}"],
+          "path": ["api", "v1", "auth", "register"]
+        },
+        "description": "Создание нового пользователя. Хэширует пароль bcrypt, генерирует JWT + refresh token. Возвращает 201."
+      }
+    },
+    {
+      "name": "2. Вход",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "var json = pm.response.json();",
+              "if (pm.response.code === 200 && json.success) {",
+              "    pm.collectionVariables.set('accessToken', json.authenticationResult.accessToken);",
+              "    pm.collectionVariables.set('refreshToken', json.authenticationResult.refreshToken);",
+              "    console.log('Токены обновлены после входа');",
+              "}"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"email\": \"{{email}}\",\n  \"password\": \"{{password}}\",\n  \"deviceInfo\": \"Postman\"\n}"
+        },
+        "url": {
+          "raw": "{{base_url}}/api/v1/auth/login",
+          "host": ["{{base_url}}"],
+          "path": ["api", "v1", "auth", "login"]
+        },
+        "description": "Вход по email+password. При 5+ неудачных попытках — блокировка на 15 мин (rate limit через Redis). Ответ: LoginResponse."
+      }
+    },
+    {
+      "name": "3. Обновление токена",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "if (pm.response.code === 200) {",
+              "    var json = pm.response.json();",
+              "    pm.collectionVariables.set('accessToken', json.accessToken);",
+              "    pm.collectionVariables.set('refreshToken', json.refreshToken);",
+              "    console.log('Токены обновлены');",
+              "}"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"token\": \"{{refreshToken}}\"\n}"
+        },
+        "url": {
+          "raw": "{{base_url}}/api/v1/auth/refresh",
+          "host": ["{{base_url}}"],
+          "path": ["api", "v1", "auth", "refresh"]
+        },
+        "description": "Ротация токенов: старый refresh-токен отзывается, выдаётся новая пара."
+      }
+    },
+    {
+      "name": "4. Валидация токена",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"token\": \"{{accessToken}}\"\n}"
+        },
+        "url": {
+          "raw": "{{base_url}}/api/v1/auth/verify",
+          "host": ["{{base_url}}"],
+          "path": ["api", "v1", "auth", "verify"]
+        },
+        "description": "Проверка access-токена. Используется API Gateway для верификации запросов."
+      }
+    },
+    {
+      "name": "5. Выход",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{accessToken}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "url": {
+          "raw": "{{base_url}}/api/v1/auth/logout",
+          "host": ["{{base_url}}"],
+          "path": ["api", "v1", "auth", "logout"]
+        },
+        "description": "Отзыв ВСЕХ refresh-токенов пользователя (все сессии). Требует Bearer-токен."
+      }
+    },
+    {
+      "name": "6. Мой профиль",
+      "request": {
+        "method": "GET",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{accessToken}}" }
+        ],
+        "url": {
+          "raw": "{{base_url}}/api/v1/users/me",
+          "host": ["{{base_url}}"],
+          "path": ["api", "v1", "users", "me"]
+        },
+        "description": "Получить профиль текущего пользователя."
+      }
+    },
+    {
+      "name": "7. Обновить профиль",
+      "request": {
+        "method": "PATCH",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{accessToken}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"displayName\": \"Новое Имя\",\n  \"username\": \"newusername\"\n}"
+        },
+        "url": {
+          "raw": "{{base_url}}/api/v1/users/me",
+          "host": ["{{base_url}}"],
+          "path": ["api", "v1", "users", "me"]
+        },
+        "description": "Изменить displayName и/или username. Другие поля пока не поддерживаются."
+      }
+    },
+    {
+      "name": "8. Сменить пароль",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{accessToken}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"currentPassword\": \"{{password}}\",\n  \"newPassword\": \"NewPass456!\",\n  \"confirmPassword\": \"NewPass456!\"\n}"
+        },
+        "url": {
+          "raw": "{{base_url}}/api/v1/users/me/change-password",
+          "host": ["{{base_url}}"],
+          "path": ["api", "v1", "users", "me", "change-password"]
+        },
+        "description": "Смена пароля. Генерирует событие PasswordChanged."
+      }
+    },
+    {
+      "name": "9. Включить 2FA",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{accessToken}}" }
+        ],
+        "url": {
+          "raw": "{{base_url}}/api/v1/auth/2fa/enable",
+          "host": ["{{base_url}}"],
+          "path": ["api", "v1", "auth", "2fa", "enable"]
+        },
+        "description": "Генерация TOTP-секрета, QR-кода и backup-кодов. Ответ: Enable2FAResponse.\nQR-код можно отсканировать Google Authenticator."
+      }
+    },
+    {
+      "name": "10. Проверить 2FA",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{accessToken}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"code\": \"123456\"\n}"
+        },
+        "url": {
+          "raw": "{{base_url}}/api/v1/auth/2fa/verify",
+          "host": ["{{base_url}}"],
+          "path": ["api", "v1", "auth", "2fa", "verify"]
+        },
+        "description": "Проверка 6-значного TOTP-кода. При успехе выдаёт новую пару токенов."
+      }
+    },
+    {
+      "name": "11. Health Check",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{base_url}}/api/health",
+          "host": ["{{base_url}}"],
+          "path": ["api", "health"]
+        },
+        "description": "Проверка работоспособности сервиса."
+      }
+    },
+    {
+      "name": "12. Ошибки — неверный пароль",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('Статус 401', () => pm.response.to.have.status(401));",
+              "pm.test('Код ошибки AUTH_001', () => {",
+              "    var json = pm.response.json();",
+              "    pm.expect(json.code).to.eql('AUTH_001');",
+              "});"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"email\": \"{{email}}\",\n  \"password\": \"wrong-password\"\n}"
+        },
+        "url": {
+          "raw": "{{base_url}}/api/v1/auth/login",
+          "host": ["{{base_url}}"],
+          "path": ["api", "v1", "auth", "login"]
+        },
+        "description": "Тест ошибки: неверный пароль → 401 + AUTH_001."
+      }
+    },
+    {
+      "name": "13. Ошибки — дубликат email",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('Статус 409', () => pm.response.to.have.status(409));",
+              "pm.test('Код ошибки AUTH_002', () => {",
+              "    var json = pm.response.json();",
+              "    pm.expect(json.code).to.eql('AUTH_002');",
+              "});"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"email\": \"{{email}}\",\n  \"password\": \"{{password}}\",\n  \"username\": \"anotheruser\",\n  \"displayName\": \"Duplicate\"\n}"
+        },
+        "url": {
+          "raw": "{{base_url}}/api/v1/auth/register",
+          "host": ["{{base_url}}"],
+          "path": ["api", "v1", "auth", "register"]
+        },
+        "description": "Тест ошибки: повторная регистрация с тем же email → 409 + AUTH_002."
+      }
+    },
+    {
+      "name": "14. Ошибки — без токена",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('Статус 401', () => pm.response.to.have.status(401));"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{base_url}}/api/v1/users/me",
+          "host": ["{{base_url}}"],
+          "path": ["api", "v1", "users", "me"]
+        },
+        "description": "Тест ошибки: запрос без Authorization → 401."
+      }
+    },
+    {
+      "name": "15. Ошибки — невалидный refresh-токен",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('Статус 401', () => pm.response.to.have.status(401));"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"token\": \"invalid-token\"\n}"
+        },
+        "url": {
+          "raw": "{{base_url}}/api/v1/auth/refresh",
+          "host": ["{{base_url}}"],
+          "path": ["api", "v1", "auth", "refresh"]
+        },
+        "description": "Тест ошибки: невалидный refresh-токен → 401 + AUTH_003."
+      }
+    },
+    {
+      "name": "16. Rate Limit — неверный пароль",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "var count = parseInt(pm.collectionVariables.get('wrongPasswordCount') || '0') + 1;",
+              "if (count >= 5) {",
+              "    pm.collectionVariables.set('wrongPasswordCount', '0');",
+              "} else {",
+              "    pm.collectionVariables.set('wrongPasswordCount', count.toString());",
+              "}",
+              "",
+              "pm.test('Статус 401', () => pm.response.to.have.status(401));",
+              "pm.test('Код ошибки AUTH_001', () => {",
+              "    var json = pm.response.json();",
+              "    pm.expect(json.code).to.eql('AUTH_001');",
+              "});",
+              "",
+              "console.log('Попытка ' + count + ' из 5');",
+              "if (count >= 5) {",
+              "    console.log('Достигнут лимит — следующий логин будет заблокирован');",
+              "}"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"email\": \"{{rateLimitEmail}}\",\n  \"password\": \"wrong-password\"\n}"
+        },
+        "url": {
+          "raw": "{{base_url}}/api/v1/auth/login",
+          "host": ["{{base_url}}"],
+          "path": ["api", "v1", "auth", "login"]
+        },
+        "description": "Отправьте 5 раз подряд — каждый раз счётчик в Redis увеличивается. На 5-й раз test-скрипт сбросит счётчик и в логах появится сообщение о блокировке. После этого запрос №17 вернёт 403."
+      }
+    },
+    {
+      "name": "17. Rate Limit — вход после блокировки",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('Статус 403', () => pm.response.to.have.status(403));",
+              "pm.test('Код ошибки AUTH_007', () => {",
+              "    var json = pm.response.json();",
+              "    pm.expect(json.code).to.eql('AUTH_007');",
+              "    pm.expect(json.message).to.include('account is inactive');",
+              "});",
+              "",
+              "pm.collectionVariables.set('wrongPasswordCount', '0');"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"email\": \"{{rateLimitEmail}}\",\n  \"password\": \"correct-password\"\n}"
+        },
+        "url": {
+          "raw": "{{base_url}}/api/v1/auth/login",
+          "host": ["{{base_url}}"],
+          "path": ["api", "v1", "auth", "login"]
+        },
+        "description": "После 5 неудачных попыток (запрос №16) любой вход с этим email блокируется. Актуальный пароль не нужен — проверка отсекается на уровне Redis до обращения к БД. Ответ: 403 + AUTH_007."
+      }
+    },
+    {
+      "name": "18. Inactive Account — вход заблокирован",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('Статус 403', () => pm.response.to.have.status(403));",
+              "pm.test('Код ошибки AUTH_007', () => {",
+              "    var json = pm.response.json();",
+              "    pm.expect(json.code).to.eql('AUTH_007');",
+              "    pm.expect(json.message).to.include('account is inactive');",
+              "});"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"email\": \"{{inactiveEmail}}\",\n  \"password\": \"TestPass123!\"\n}"
+        },
+        "url": {
+          "raw": "{{base_url}}/api/v1/auth/login",
+          "host": ["{{base_url}}"],
+          "path": ["api", "v1", "auth", "login"]
+        },
+        "description": "Тест блокировки неактивного аккаунта. Сначала зарегистрируйте пользователя с email={{inactiveEmail}}, затем выполните SQL:\n\nUPDATE users SET is_active = false WHERE email = '{{inactiveEmail}}';\n\nПосле этого любой вход с этим email вернёт 403 + AUTH_007.\n\nЧтобы разблокировать:\nUPDATE users SET is_active = true WHERE email = '{{inactiveEmail}}';"
+      }
+    }
+  ]
+}

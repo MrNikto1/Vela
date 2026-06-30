@@ -1,0 +1,120 @@
+# Chat Service Configuration
+# Environment-specific overrides in config.local.yaml
+
+server:
+  http:
+    port: 8080
+    host: "0.0.0.0"
+    cors:
+      allowed_origins:
+        - "http://localhost:3000"
+        - "http://localhost:8080"
+      allow_credentials: true
+    rate_limit:
+      max_requests: 1000
+      window_seconds: 60
+
+  websocket:
+    port: 8081
+    host: "0.0.0.0"
+    max_connections: 10000
+    read_buffer_size: 4096
+    write_buffer_size: 4096
+    ping_interval: 30s
+    ping_timeout: 60s
+
+  grpc:
+    port: 9090
+    host: "0.0.0.0"
+    max_receive_message_size: 10485760  # 10MB
+    max_send_message_size: 10485760
+
+database:
+  postgres:
+    dsn: "host=localhost port=5432 user=postgres password=postgres dbname=chat-service sslmode=disable"
+    max_connections: 25
+    idle_connections: 5
+    connection_lifetime: 5m
+  cassandra:
+    hosts:
+      - "127.0.0.1:9042"
+    keyspace: "chat-service"
+    consistency: "QUORUM"
+    connect_timeout: 5s
+  redis:
+    address: "localhost:6379"
+    password: ""
+    db: 0
+    pool_size: 50
+    idle_timeout: 240s
+
+broker:
+  rabbitmq:
+    url: "amqp://guest:guest@localhost:5672/"
+    exchange: "chat-exchange"
+    queue: "chat-events"
+    prefetch_count: 10
+    reconnection_attempts: 5
+    reconnection_delay: 5s
+
+auth:
+  grpc_address: "localhost:50051"
+  jwt:
+    public_key_path: "/etc/vela/jwt/public.pem"
+    algorithm: "RS256"
+    access_token_ttl: 15m
+    refresh_token_ttl: 7d
+  rate_limit:
+    login_attempts: 5
+    lock_duration: 15m
+
+logging:
+  level: info
+  format: json
+  output: stdout
+  file: ""
+  include_caller: false
+  include_stacktrace: false
+
+monitoring:
+  metrics:
+    enabled: true
+    port: 9091
+    path: /metrics
+  health_check:
+    enabled: true
+    path: /health
+    interval: 30s
+
+storage:
+  attachments:
+    enabled: true
+    max_size: 52428800  # 50MB
+    voice_max_size: 10485760  # 10MB — голосовые сообщения обычно меньше
+    voice_max_duration_sec: 300  # 5 минут макс
+    allowed_types:
+      - "image/jpeg"
+      - "image/png"
+      - "image/gif"
+      - "image/webp"
+      - "video/mp4"
+      - "video/webm"
+      - "audio/ogg"
+      - "audio/opus"
+      - "audio/webm"
+      - "audio/mp4"
+      - "audio/mpeg"
+      - "audio/wav"
+      - "audio/flac"
+      - "application/pdf"
+      - "application/zip"
+      - "application/x-tar"
+      - "application/gzip"
+      - "text/plain"
+      - "text/csv"
+    voice_allowed_types:
+      - "audio/ogg"
+      - "audio/opus"
+      - "audio/webm"
+    upload_path: "/tmp/uploads"
+    base_url: "https://cdn.vela.chat/media/"

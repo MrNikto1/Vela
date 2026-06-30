@@ -1,0 +1,12 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: chat-config
+  namespace: vela
+data:
+  HTTP_PORT: "8080"
+  WS_PORT: "8081"
+  PG_DSN: "host=postgres.vela.svc.cluster.local port=5432 user=$(POSTGRES_USER) password=$(POSTGRES_PASSWORD) dbname=vela_chat sslmode=disable"
+  REDIS_URL: "redis://redis.vela.svc.cluster.local:6379/0"
+  AUTH_SERVICE_URL: "http://auth.vela.svc.cluster.local:8080"
+  ENV: "production"

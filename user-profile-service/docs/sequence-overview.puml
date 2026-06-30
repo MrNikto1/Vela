@@ -1,0 +1,100 @@
+@startuml
+skinparam backgroundColor #FEFEFE
+skinparam defaultFontSize 16
+skinparam participant {
+  BorderColor #333333
+  FontSize 18
+}
+skinparam sequence {
+  ArrowColor #555555
+  MessageAlignment center
+  FontSize 16
+}
+skinparam ActorFontSize 18
+skinparam titleFontSize 22
+
+title <size:18><b>Сервис профилей — общая схема</b></size>
+
+actor "Пользователь" as User
+participant "API Gateway" as GW
+participant "Профиль Сервис" as PS
+database "База данных" as DB
+database "Redis" as Redis
+participant "Другие сервисы" as Other
+
+== Профиль ==
+
+User -> GW: Запрос своего профиля
+GW -> PS: Получить профиль по ID
+PS -> DB: Запрос данных профиля
+DB --> PS: Данные пользователя
+PS --> GW: Профиль (аватар, имя, статус)
+GW --> User: Отображение профиля
+
+User -> GW: Обновить профиль
+GW -> PS: Изменить (имя, био, тему, язык)
+PS -> DB: Сохранить изменения
+PS -> Other: Событие "профиль обновлён"
+DB --> PS: Подтверждение
+PS --> GW: Профиль обновлён
+GW --> User: Успех
+
+User -> GW: Поиск пользователей
+GW -> PS: Поиск по имени/email
+PS -> DB: Поиск с пагинацией
+DB --> PS: Список пользователей
+PS --> GW: Результаты поиска
+GW --> User: Список найденных
+
+User -> GW: Сменить статус (online/offline/dnd)
+GW -> PS: Обновить статус
+PS -> DB: Сохранить статус
+PS -> Redis: Опубликовать смену статуса
+PS --> GW: Статус обновлён
+GW --> User: Успех
+
+== Друзья ==
+
+User -> GW: Список друзей
+GW -> PS: Получить друзей
+PS -> DB: Запрос принятых друзей
+DB --> PS: Список друзей
+PS --> GW: Друзья
+GW --> User: Отображение
+
+User -> GW: Отправить заявку в друзья
+GW -> PS: Создать заявку
+PS -> DB: Проверить дубликат
+PS -> DB: Сохранить заявку (pending)
+PS --> GW: Заявка отправлена
+GW --> User: Успех
+
+User -> GW: Принять заявку
+GW -> PS: Принять дружбу
+PS -> DB: Найти заявку
+PS -> DB: Статус → accepted
+PS --> GW: Запрос принят
+GW --> User: Новый друг
+
+User -> GW: Удалить из друзей
+GW -> PS: Удалить связь
+PS -> DB: Удалить запись
+PS --> GW: Друг удалён
+GW --> User: Успех
+
+== Приватность ==
+
+User -> GW: Получить настройки приватности
+GW -> PS: Запросить настройки
+PS -> DB: Запрос настроек
+DB --> PS: Настройки (по умолчанию)
+PS --> GW: Приватность
+GW --> User: Параметры
+
+User -> GW: Изменить настройки приватности
+GW -> PS: Обновить (online, lastSeen, поиск)
+PS -> DB: Сохранить настройки
+PS --> GW: Приватность обновлена
+GW --> User: Успех
+
+@enduml

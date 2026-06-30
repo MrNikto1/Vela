@@ -1,0 +1,27 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - auth/deployment.yaml
+  - auth/service.yaml
+  - auth/configmap.yaml
+  - chat/deployment.yaml
+  - chat/service.yaml
+  - chat/configmap.yaml
+  - voice-video/deployment.yaml
+  - voice-video/service.yaml
+  - voice-video/configmap.yaml
+  - config/deployment.yaml
+  - config/service.yaml
+  - config/configmap.yaml
+  - analytics/deployment.yaml
+  - analytics/service.yaml
+  - analytics/configmap.yaml
+  - notification/deployment.yaml
+  - notification/service.yaml
+  - notification/configmap.yaml
+  - user-profile/deployment.yaml
+  - user-profile/service.yaml
+  - user-profile/configmap.yaml
+  - api-gateway/deployment.yaml
+  - api-gateway/service.yaml
+  - api-gateway/configmap.yaml

@@ -1,0 +1,564 @@
+openapi: 3.0.3
+info:
+  title: Vela User Profile Service API
+  description: |
+    Сервис управления профилями пользователей, друзьями и настройками приватности.
+    
+    **Функции:**
+    - Просмотр и редактирование профиля
+    - Загрузка аватара
+    - Управление статусом онлайн
+    - Поиск пользователей
+    - Система друзей (запросы, принятие, отклонение, блокировка)
+    - Настройки приватности
+  version: 2.0.0
+  contact:
+    name: Vela Team
+
+servers:
+  - url: http://localhost:8083/api/v1
+    description: User Profile Service
+  - url: http://localhost:8080/api/v1
+    description: API Gateway
+
+tags:
+  - name: Health
+  - name: User Profiles
+  - name: Friends
+  - name: Privacy Settings
+
+paths:
+  /health:
+    get:
+      tags: [Health]
+      summary: Health check
+      operationId: profileHealthCheck
+      responses:
+        '200':
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: ok
+
+  /users/profile/me:
+    get:
+      tags: [User Profiles]
+      summary: Получить свой профиль
+      operationId: getMyProfile
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Профиль пользователя
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FullProfileDTO'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    patch:
+      tags: [User Profiles]
+      summary: Обновить профиль
+      operationId: updateMyProfile
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateProfileRequest'
+      responses:
+        '200':
+          description: Профиль обновлён
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FullProfileDTO'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /users/profile/me/avatar:
+    post:
+      tags: [User Profiles]
+      summary: Загрузить аватар
+      operationId: uploadAvatar
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+                - avatar
+              properties:
+                avatar:
+                  type: string
+                  format: binary
+      responses:
+        '200':
+          description: Аватар загружен
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FullProfileDTO'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /users/profile/me/status:
+    post:
+      tags: [User Profiles]
+      summary: Изменить статус онлайн
+      operationId: updateStatus
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - status
+              properties:
+                status:
+                  type: string
+                  enum: [online, offline, away, busy]
+      responses:
+        '200':
+          description: Статус изменён
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: ok
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /users/profile/me/settings:
+    put:
+      tags: [User Profiles]
+      summary: Обновить настройки профиля
+      operationId: updateProfileSettings
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                language:
+                  type: string
+                  example: ru
+                timezone:
+                  type: string
+                  example: Europe/Moscow
+                theme:
+                  type: string
+                  enum: [light, dark, system]
+      responses:
+        '200':
+          description: Настройки обновлены
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FullProfileDTO'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /users/profile/search:
+    get:
+      tags: [User Profiles]
+      summary: Поиск пользователей
+      operationId: searchUsers
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 20
+            maximum: 100
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            default: 0
+      responses:
+        '200':
+          description: Результаты поиска
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ProfileSearchDTO'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /users/profile/{id}:
+    get:
+      tags: [User Profiles]
+      summary: Получить профиль по ID
+      operationId: getUserByID
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Профиль пользователя
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProfileSearchDTO'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /users/friends:
+    get:
+      tags: [Friends]
+      summary: Список друзей
+      operationId: listFriends
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Список друзей
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/FriendDTO'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      tags: [Friends]
+      summary: Отправить запрос в друзья
+      operationId: sendFriendRequest
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - friend_id
+              properties:
+                friend_id:
+                  type: string
+                  format: uuid
+      responses:
+        '200':
+          description: Запрос отправлен
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: pending
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /users/friends/requests:
+    get:
+      tags: [Friends]
+      summary: Входящие запросы дружбы
+      operationId: listFriendRequests
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Список запросов
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/FriendDTO'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /users/friends/{friendId}:
+    patch:
+      tags: [Friends]
+      summary: Принять или отклонить запрос
+      operationId: handleFriendRequest
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: friendId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - action
+              properties:
+                action:
+                  type: string
+                  enum: [accept, decline]
+      responses:
+        '200':
+          description: Запрос обработан
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: accepted
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    delete:
+      tags: [Friends]
+      summary: Удалить из друзей
+      operationId: removeFriend
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: friendId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Друг удалён
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: removed
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /users/privacy:
+    get:
+      tags: [Privacy Settings]
+      summary: Получить настройки приватности
+      operationId: getPrivacySettings
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Настройки приватности
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PrivacySettingsDTO'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    put:
+      tags: [Privacy Settings]
+      summary: Обновить настройки приватности
+      operationId: updatePrivacySettings
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                show_online_status:
+                  type: boolean
+                show_last_seen:
+                  type: boolean
+                allow_friend_requests:
+                  type: boolean
+                show_in_search:
+                  type: boolean
+      responses:
+        '200':
+          description: Настройки обновлены
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PrivacySettingsDTO'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  responses:
+    BadRequest:
+      description: Bad Request
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Unauthorized:
+      description: Unauthorized
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    NotFound:
+      description: Not Found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+
+  schemas:
+    ErrorResponse:
+      type: object
+      properties:
+        error:
+          type: string
+        message:
+          type: string
+        code:
+          type: string
+
+    FullProfileDTO:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        username:
+          type: string
+        display_name:
+          type: string
+        bio:
+          type: string
+        avatar_url:
+          type: string
+          format: uri
+        language:
+          type: string
+        timezone:
+          type: string
+        theme:
+          type: string
+        user_type:
+          type: string
+        online_status:
+          type: string
+          enum: [online, offline, away, busy]
+        last_seen_at:
+          type: string
+          format: date-time
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    ProfileSearchDTO:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        username:
+          type: string
+        display_name:
+          type: string
+        avatar_url:
+          type: string
+          format: uri
+        online_status:
+          type: string
+          enum: [online, offline, away, busy]
+
+    UpdateProfileRequest:
+      type: object
+      properties:
+        display_name:
+          type: string
+          maxLength: 200
+        bio:
+          type: string
+          maxLength: 2000
+        language:
+          type: string
+          example: ru
+        timezone:
+          type: string
+          example: Europe/Moscow
+        theme:
+          type: string
+          enum: [light, dark, system]
+
+    FriendDTO:
+      type: object
+      properties:
+        user_id:
+          type: string
+          format: uuid
+        friend_id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [pending, accepted, blocked, declined]
+        created_at:
+          type: string
+          format: date-time
+
+    PrivacySettingsDTO:
+      type: object
+      properties:
+        show_online_status:
+          type: boolean
+        show_last_seen:
+          type: boolean
+        allow_friend_requests:
+          type: boolean
+        show_in_search:
+          type: boolean

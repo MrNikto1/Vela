@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: analytics-config
+  namespace: vela
+data:
+  SERVER_PORT: "8050"
+  DB_HOST: "postgres.vela.svc.cluster.local"
+  DB_PORT: "5432"
+  DB_NAME: "vela_analytics"
+  DB_SSLMODE: "disable"
+  REDIS_ADDRESS: "redis.vela.svc.cluster.local:6379"
+  REDIS_DB: "0"

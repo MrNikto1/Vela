@@ -1,0 +1,148 @@
+openapi: 3.0.3
+info:
+  title: Vela API Gateway
+  description: |
+    Единая точка входа для всех клиентских запросов.
+    
+    **Функции:**
+    - Маршрутизация запросов к микросервисам
+    - JWT-верификация (кэширующая, с fallback между remote/local)
+    - Rate limiting
+    - CORS
+    - Request ID
+    - Prometheus метрики
+    - Health checks
+    
+    ## Схема маршрутизации
+    ```
+    /api/v1/auth/*          → auth-service
+    /api/v1/users/*         → user-profile-service
+    /api/v1/chat/*          → chat-service
+    /api/v1/voice/*         → voice-video-service
+    /api/v1/collab/*        → collaboration-service
+    /api/v1/notifications/* → notification-service
+    /api/v1/games/*         → game-hub-service
+    /api/v1/analytics/*     → analytics-service
+    /api/v1/privacy/*       → privacy-service
+    /api/v1/lan/*           → lan-service
+    ```
+  version: 2.0.0
+  contact:
+    name: Vela Team
+
+servers:
+  - url: http://localhost:8080
+    description: API Gateway
+
+tags:
+  - name: Health
+  - name: Gateway
+
+paths:
+  /api/health:
+    get:
+      tags: [Health]
+      summary: Health check
+      operationId: gatewayHealthCheck
+      responses:
+        '200':
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: ok
+
+  /api/health/ready:
+    get:
+      tags: [Health]
+      summary: Readiness check
+      operationId: gatewayReadinessCheck
+      responses:
+        '200':
+          description: Service is ready
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: ready
+
+  /metrics:
+    get:
+      tags: [Gateway]
+      summary: Prometheus metrics
+      operationId: gatewayMetrics
+      responses:
+        '200':
+          description: Prometheus metrics output
+          content:
+            text/plain:
+              schema:
+                type: string
+
+  /api/v1/auth/federate/{provider}:
+    get:
+      tags: [Gateway]
+      summary: OAuth federation redirect (прокси → auth-service)
+      operationId: gatewayFederateBegin
+      parameters:
+        - name: provider
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [google, github]
+      responses:
+        '302':
+          description: Redirect to OAuth provider
+
+  /api/v1/auth/federate/{provider}/callback:
+    get:
+      tags: [Gateway]
+      summary: OAuth callback (прокси → auth-service)
+      operationId: gatewayFederateCallback
+      parameters:
+        - name: provider
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [google, github]
+        - name: code
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: state
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        '302':
+          description: Redirect to frontend
+
+  /api/v1/auth/register:
+    $ref: 'auth-service.yaml#/paths/~1auth~1register'
+  /api/v1/auth/login:
+    $ref: 'auth-service.yaml#/paths/~1auth~1login'
+  /api/v1/auth/refresh:
+    $ref: 'auth-service.yaml#/paths/~1auth~1refresh'
+  /api/v1/auth/logout:
+    $ref: 'auth-service.yaml#/paths/~1auth~1logout'
+  /api/v1/auth/2fa/enable:
+    $ref: 'auth-service.yaml#/paths/~1auth~12fa~1enable'
+  /api/v1/auth/2fa/verify:
+    $ref: 'auth-service.yaml#/paths/~1auth~12fa~1verify'
+  /api/v1/auth/federate/link:
+    $ref: 'auth-service.yaml#/paths/~1auth~1federate~1link'
+  /api/v1/auth/federate/link/{provider}:
+    $ref: 'auth-service.yaml#/paths/~1auth~1federate~1link~1{provider}'
+  /api/v1/auth/federate/identities:
+    $ref: 'auth-service.yaml#/paths/~1auth~1federate~1identities'

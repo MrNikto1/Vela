@@ -1,0 +1,825 @@
+openapi: 3.0.3
+info:
+  title: Vela Chat Service API
+  description: |
+    Сервис обмена сообщениями в реальном времени.
+    
+    **Транспорты:**
+    - **REST (HTTP)** — управление чатами, сообщениями, файлами
+    - **WebSocket** (`/ws`) — real-time отправка и получение сообщений
+    - **gRPC** (порт 9090) — межсервисное взаимодействие
+    
+    **Функции:**
+    - Создание чатов (direct/group/channel)
+    - Отправка, редактирование, удаление сообщений
+    - Загрузка файлов и голосовых сообщений
+    - Пагинированная история сообщений
+    - E2E-шифрование (X3DH + Double Ratchet)
+    - Индикаторы печатания и присутствия
+    - Управление участниками чата
+  version: 2.0.0
+  contact:
+    name: Vela Team
+
+servers:
+  - url: http://localhost:8082/api/v1
+    description: Chat Service (HTTP)
+  - url: http://localhost:8080/api/v1
+    description: API Gateway
+
+tags:
+  - name: Health
+  - name: Chats
+  - name: Chats Members
+  - name: Messages
+  - name: WebSocket
+
+paths:
+  /health:
+    get:
+      tags: [Health]
+      summary: Health check
+      operationId: chatHealthCheck
+      responses:
+        '200':
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: healthy
+                  service:
+                    type: string
+                    example: chat-service
+                  version:
+                    type: string
+                    example: 1.0.0
+                  timestamp:
+                    type: string
+                    format: date-time
+
+  /chats:
+    post:
+      tags: [Chats]
+      summary: Создать чат
+      operationId: createChat
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateChatRequest'
+      responses:
+        '201':
+          description: Чат создан
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChatResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /chats/{id}:
+    get:
+      tags: [Chats]
+      summary: Получить информацию о чате
+      operationId: getChat
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Информация о чате
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChatResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      tags: [Chats]
+      summary: Удалить чат
+      operationId: deleteChat
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Чат удалён
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: ok
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /chats/{id}/members:
+    post:
+      tags: [Chats Members]
+      summary: Добавить участника
+      operationId: addChatMember
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - user_id
+              properties:
+                user_id:
+                  type: string
+                  format: uuid
+                role:
+                  type: string
+                  enum: [member, admin]
+                  default: member
+      responses:
+        '200':
+          description: Участник добавлен
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: ok
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /chats/{id}/members/{userId}:
+    delete:
+      tags: [Chats Members]
+      summary: Удалить участника
+      operationId: removeChatMember
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Участник удалён
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: ok
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /chats/{id}/members/list:
+    get:
+      tags: [Chats Members]
+      summary: Список участников
+      operationId: listChatMembers
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Список участников
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  members:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/MemberDTO'
+
+  /chats/{id}/messages:
+    get:
+      tags: [Messages]
+      summary: История сообщений (с пагинацией)
+      operationId: getMessageHistory
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 50
+            maximum: 200
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            default: 0
+      responses:
+        '200':
+          description: История сообщений
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  messages:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/MessageDTO'
+                  total:
+                    type: integer
+                  limit:
+                    type: integer
+                  offset:
+                    type: integer
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      tags: [Messages]
+      summary: Отправить сообщение
+      operationId: sendMessage
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SendMessageRequest'
+      responses:
+        '201':
+          description: Сообщение отправлено
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message_id:
+                    type: string
+                    format: uuid
+                  sent_at:
+                    type: string
+                    format: date-time
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /chats/{id}/messages/{msgId}:
+    patch:
+      tags: [Messages]
+      summary: Редактировать сообщение
+      operationId: editMessage
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: msgId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - content
+              properties:
+                content:
+                  type: string
+      responses:
+        '200':
+          description: Сообщение изменено
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: ok
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    delete:
+      tags: [Messages]
+      summary: Удалить сообщение
+      operationId: deleteMessage
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: msgId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Сообщение удалено
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: ok
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /chats/{id}/files:
+    post:
+      tags: [Messages]
+      summary: Загрузить файл в чат
+      operationId: uploadFile
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+                - file
+              properties:
+                file:
+                  type: string
+                  format: binary
+                chat_id:
+                  type: string
+                  format: uuid
+                reply_to_id:
+                  type: string
+                  format: uuid
+      responses:
+        '201':
+          description: Файл загружен
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message_id:
+                    type: string
+                    format: uuid
+                  url:
+                    type: string
+                  file_name:
+                    type: string
+                  file_size:
+                    type: integer
+                  mime_type:
+                    type: string
+                  sent_at:
+                    type: string
+                    format: date-time
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /chats/{id}/voice:
+    post:
+      tags: [Messages]
+      summary: Отправить голосовое сообщение
+      operationId: uploadVoice
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+                - file
+              properties:
+                file:
+                  type: string
+                  format: binary
+                chat_id:
+                  type: string
+                  format: uuid
+                duration_ms:
+                  type: integer
+                reply_to_id:
+                  type: string
+                  format: uuid
+      responses:
+        '201':
+          description: Голосовое сообщение отправлено
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message_id:
+                    type: string
+                    format: uuid
+                  url:
+                    type: string
+                  duration_ms:
+                    type: integer
+                  mime_type:
+                    type: string
+                  sent_at:
+                    type: string
+                    format: date-time
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /ws:
+    get:
+      tags: [WebSocket]
+      summary: WebSocket соединение
+      description: |
+        Устанавливает WebSocket-соединение для real-time общения.
+        
+        **Клиент → Сервер:**
+        | Событие | Описание |
+        |---------|----------|
+        | `auth` | Аутентификация с JWT |
+        | `message.send` | Отправка сообщения |
+        | `message.edit` | Редактирование |
+        | `message.delete` | Удаление |
+        | `voice.send` | Голосовое сообщение |
+        | `file.send` | Файл |
+        | `typing` | Статус печатания |
+        | `chat.join` | Присоединение к чату |
+        | `chat.leave` | Выход из чата |
+        | `chat.history` | Запрос истории |
+        | `e2e.key_exchange` | Обмен E2E-ключами |
+        | `e2e.message` | E2E-сообщение |
+        
+        **Сервер → Клиент:**
+        | Событие | Описание |
+        |---------|----------|
+        | `message.new` | Новое сообщение |
+        | `message.edited` | Сообщение изменено |
+        | `message.deleted` | Сообщение удалено |
+        | `typing.start` | Начало печатания |
+        | `typing.stop` | Конец печатания |
+        | `presence.online` | Пользователь онлайн |
+        | `presence.offline` | Пользователь офлайн |
+        | `ack` | Подтверждение |
+        | `error` | Ошибка |
+      operationId: websocketConnect
+      parameters:
+        - name: token
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        '101':
+          description: Switching Protocols to WebSocket
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  responses:
+    BadRequest:
+      description: Bad Request
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Unauthorized:
+      description: Unauthorized
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    NotFound:
+      description: Not Found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+
+  schemas:
+    ErrorResponse:
+      type: object
+      properties:
+        error:
+          type: string
+        message:
+          type: string
+        code:
+          type: string
+
+    CreateChatRequest:
+      type: object
+      required:
+        - type
+        - members
+      properties:
+        type:
+          type: string
+          enum: [direct, group, channel]
+        name:
+          type: string
+          maxLength: 200
+        description:
+          type: string
+          maxLength: 2000
+        members:
+          type: array
+          items:
+            type: string
+            format: uuid
+          minItems: 1
+
+    ChatResponse:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        description:
+          type: string
+        type:
+          type: string
+          enum: [direct, group, channel]
+        avatar_url:
+          type: string
+          format: uri
+        owner_id:
+          type: string
+          format: uuid
+        members:
+          type: array
+          items:
+            $ref: '#/components/schemas/MemberDTO'
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    MemberDTO:
+      type: object
+      properties:
+        user_id:
+          type: string
+          format: uuid
+        role:
+          type: string
+          enum: [member, admin, owner]
+        joined_at:
+          type: string
+          format: date-time
+
+    SendMessageRequest:
+      type: object
+      required:
+        - content
+      properties:
+        content:
+          type: string
+        plain_hash:
+          type: string
+        media_url:
+          type: string
+          format: uri
+        reply_to_id:
+          type: string
+          format: uuid
+
+    MessageDTO:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        chat_id:
+          type: string
+          format: uuid
+        sender_id:
+          type: string
+          format: uuid
+        type:
+          type: integer
+        content:
+          type: string
+        plain_hash:
+          type: string
+        media_url:
+          type: string
+        file_name:
+          type: string
+        file_size:
+          type: integer
+        mime_type:
+          type: string
+        duration_ms:
+          type: integer
+        reply_to_id:
+          type: string
+          format: uuid
+        is_edited:
+          type: boolean
+        is_deleted:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+        edited_at:
+          type: string
+          format: date-time
+        deleted_at:
+          type: string
+          format: date-time
+
+    WSMessage:
+      type: object
+      properties:
+        event:
+          type: string
+          enum:
+            - auth
+            - message.send
+            - message.edit
+            - message.delete
+            - voice.send
+            - file.send
+            - typing
+            - chat.join
+            - chat.leave
+            - chat.history
+            - e2e.key_exchange
+            - e2e.message
+        payload:
+          type: object
+
+    WSResponse:
+      type: object
+      properties:
+        event:
+          type: string
+          enum:
+            - message.new
+            - message.edited
+            - message.deleted
+            - typing.start
+            - typing.stop
+            - presence.online
+            - presence.offline
+            - ack
+            - error
+        payload:
+          type: object
+        error:
+          type: string
+
+    WSMessagePayload:
+      type: object
+      properties:
+        chat_id:
+          type: string
+          format: uuid
+        content:
+          type: string
+        plain_hash:
+          type: string
+        media_url:
+          type: string
+        file_name:
+          type: string
+        file_size:
+          type: integer
+        mime_type:
+          type: string
+        duration_ms:
+          type: integer
+        reply_to_id:
+          type: string
+          format: uuid
+
+    WSE2EKeyExchangePayload:
+      type: object
+      properties:
+        chat_id:
+          type: string
+          format: uuid
+        recipient_id:
+          type: string
+          format: uuid
+        public_key:
+          type: string
+        encrypted_key:
+          type: string
+
+    WSE2EMessagePayload:
+      type: object
+      properties:
+        chat_id:
+          type: string
+          format: uuid
+        encrypted_content:
+          type: string
+        plain_hash:
+          type: string
+        iv:
+          type: string
+        reply_to_id:
+          type: string
+          format: uuid

@@ -1,0 +1,758 @@
+openapi: 3.0.3
+info:
+  title: Vela Analytics Service API
+  description: |
+    Сервис аналитики и метрик.
+    
+    **Функции:**
+    - Сбор и хранение событий
+    - Метрики DAU/WAU/MAU
+    - Активность каналов
+    - Платформенные метрики
+    - Административные отчёты
+    - Потребление событий из RabbitMQ
+  version: 2.0.0
+  contact:
+    name: Vela Team
+
+servers:
+  - url: http://localhost:8086/api/v1
+    description: Analytics Service
+
+tags:
+  - name: Health
+  - name: Analytics
+  - name: Analytics Metrics
+  - name: Analytics Admin
+
+paths:
+  /health:
+    get:
+      tags: [Health]
+      summary: Health check
+      operationId: analyticsHealthCheck
+      responses:
+        '200':
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: ok
+
+  /analytics/events:
+    post:
+      tags: [Analytics]
+      summary: Отправить событие
+      operationId: ingestEvent
+      security:
+        - ApiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/IngestEventRequest'
+      responses:
+        '201':
+          description: Событие принято
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: string
+                    format: uuid
+        '400':
+          $ref: '#/components/responses/BadRequest'
+    get:
+      tags: [Analytics]
+      summary: Список событий
+      operationId: listEvents
+      security:
+        - ApiKeyAuth: []
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 50
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            default: 0
+        - name: type
+          in: query
+          schema:
+            type: string
+        - name: user_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: date_from
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: date_to
+          in: query
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: Список событий
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AnalyticsEventDTO'
+
+  /analytics/events/{id}:
+    get:
+      tags: [Analytics]
+      summary: Получить событие по ID
+      operationId: getEventByID
+      security:
+        - ApiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Детали события
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AnalyticsEventDTO'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /analytics/activities:
+    get:
+      tags: [Analytics]
+      summary: Активность пользователей
+      operationId: getUserActivities
+      security:
+        - ApiKeyAuth: []
+      parameters:
+        - name: user_id
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: date_from
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: date_to
+          in: query
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: Активности пользователя
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/UserActivityDTO'
+
+  /analytics/user-metrics:
+    get:
+      tags: [Analytics]
+      summary: Ежедневные метрики пользователя
+      operationId: getUserDailyMetrics
+      security:
+        - ApiKeyAuth: []
+      parameters:
+        - name: user_id
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: date_from
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: date_to
+          in: query
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: Метрики пользователя
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/UserDailyMetricDTO'
+
+  /analytics/channel-activity:
+    get:
+      tags: [Analytics]
+      summary: Активность канала
+      operationId: getChannelActivity
+      security:
+        - ApiKeyAuth: []
+      parameters:
+        - name: channel_id
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: date_from
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: date_to
+          in: query
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: Активность канала
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ChannelDailyActivityDTO'
+
+  /analytics/platform-metrics:
+    get:
+      tags: [Analytics]
+      summary: Платформенные метрики
+      operationId: getPlatformMetrics
+      security:
+        - ApiKeyAuth: []
+      parameters:
+        - name: date_from
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: date_to
+          in: query
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: Платформенные метрики
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PlatformDailyMetricDTO'
+
+  /analytics/platform-metrics/latest:
+    get:
+      tags: [Analytics]
+      summary: Последние платформенные метрики
+      operationId: getLatestPlatformMetrics
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Последние метрики
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlatformDailyMetricDTO'
+
+  /analytics/metrics/users/daily:
+    get:
+      tags: [Analytics Metrics]
+      summary: DAU (Daily Active Users)
+      operationId: getDAU
+      security:
+        - ApiKeyAuth: []
+      parameters:
+        - name: date
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: DAU метрики
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  date:
+                    type: string
+                    format: date
+                  daily_active_users:
+                    type: integer
+                  total_messages:
+                    type: integer
+                  total_calls:
+                    type: integer
+                  total_files:
+                    type: integer
+                  active_channels:
+                    type: integer
+
+  /analytics/metrics/users/weekly:
+    get:
+      tags: [Analytics Metrics]
+      summary: WAU (Weekly Active Users)
+      operationId: getWAU
+      security:
+        - ApiKeyAuth: []
+      parameters:
+        - name: week_start
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: WAU метрики
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlatformWeeklyMetricDTO'
+
+  /analytics/metrics/users/monthly:
+    get:
+      tags: [Analytics Metrics]
+      summary: MAU (Monthly Active Users)
+      operationId: getMAU
+      security:
+        - ApiKeyAuth: []
+      parameters:
+        - name: month
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: MAU метрики
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlatformMonthlyMetricDTO'
+
+  /analytics/metrics/global:
+    get:
+      tags: [Analytics Metrics]
+      summary: Глобальная статистика платформы
+      operationId: getGlobalStats
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Глобальная статистика
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  daily:
+                    type: object
+                  weekly:
+                    type: object
+                  monthly:
+                    type: object
+
+  /analytics/admin/reports:
+    get:
+      tags: [Analytics Admin]
+      summary: Список административных отчётов
+      operationId: listAdminReports
+      security:
+        - ApiKeyAuth: []
+      parameters:
+        - name: type
+          in: query
+          schema:
+            type: string
+        - name: period
+          in: query
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 20
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            default: 0
+      responses:
+        '200':
+          description: Список отчётов
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AdminReportDTO'
+    post:
+      tags: [Analytics Admin]
+      summary: Сгенерировать отчёт
+      operationId: generateAdminReport
+      security:
+        - ApiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GenerateReportRequest'
+      responses:
+        '201':
+          description: Отчёт сгенерирован
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminReportDTO'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+  /analytics/admin/reports/{id}:
+    get:
+      tags: [Analytics Admin]
+      summary: Получить отчёт по ID
+      operationId: getAdminReport
+      security:
+        - ApiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Детали отчёта
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminReportDTO'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      tags: [Analytics Admin]
+      summary: Удалить отчёт
+      operationId: deleteAdminReport
+      security:
+        - ApiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Отчёт удалён
+
+components:
+  securitySchemes:
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-API-Key
+      description: API-ключ для доступа к Analytics Service
+
+  responses:
+    BadRequest:
+      description: Bad Request
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Unauthorized:
+      description: Unauthorized
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    NotFound:
+      description: Not Found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+
+  schemas:
+    ErrorResponse:
+      type: object
+      properties:
+        error:
+          type: string
+        message:
+          type: string
+        code:
+          type: string
+
+    IngestEventRequest:
+      type: object
+      required:
+        - type
+        - user_id
+        - timestamp
+      properties:
+        type:
+          type: string
+          example: message_sent
+        user_id:
+          type: string
+          format: uuid
+        channel_id:
+          type: string
+          format: uuid
+        group_id:
+          type: string
+          format: uuid
+        meta:
+          type: object
+        timestamp:
+          type: string
+          format: date-time
+
+    AnalyticsEventDTO:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          type: string
+        user_id:
+          type: string
+          format: uuid
+        channel_id:
+          type: string
+          format: uuid
+          nullable: true
+        group_id:
+          type: string
+          format: uuid
+          nullable: true
+        meta:
+          type: object
+        timestamp:
+          type: string
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+
+    UserActivityDTO:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        user_id:
+          type: string
+          format: uuid
+        date:
+          type: string
+          format: date
+        messages_count:
+          type: integer
+        calls_count:
+          type: integer
+        files_count:
+          type: integer
+        reactions_count:
+          type: integer
+        active_time_minutes:
+          type: integer
+
+    UserDailyMetricDTO:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        user_id:
+          type: string
+          format: uuid
+        date:
+          type: string
+          format: date
+        messages_sent:
+          type: integer
+        messages_edited:
+          type: integer
+        reactions_added:
+          type: integer
+        calls_participated:
+          type: integer
+        call_duration_seconds:
+          type: integer
+        files_uploaded:
+          type: integer
+        channels_joined:
+          type: integer
+        is_active:
+          type: boolean
+
+    ChannelDailyActivityDTO:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        channel_id:
+          type: string
+          format: uuid
+        date:
+          type: string
+          format: date
+        messages_count:
+          type: integer
+        unique_senders:
+          type: integer
+        files_count:
+          type: integer
+        reactions_count:
+          type: integer
+
+    PlatformDailyMetricDTO:
+      type: object
+      properties:
+        date:
+          type: string
+          format: date
+        daily_active_users:
+          type: integer
+        total_messages:
+          type: integer
+        total_calls:
+          type: integer
+        total_files:
+          type: integer
+        active_channels:
+          type: integer
+        new_users:
+          type: integer
+        peak_concurrent_users:
+          type: integer
+
+    PlatformWeeklyMetricDTO:
+      type: object
+      properties:
+        week_start:
+          type: string
+          format: date
+        weekly_active_users:
+          type: integer
+        total_messages:
+          type: integer
+        total_calls:
+          type: integer
+        total_files:
+          type: integer
+        active_channels:
+          type: integer
+        new_users:
+          type: integer
+
+    PlatformMonthlyMetricDTO:
+      type: object
+      properties:
+        month:
+          type: string
+          format: date
+        monthly_active_users:
+          type: integer
+        total_messages:
+          type: integer
+        total_calls:
+          type: integer
+        total_files:
+          type: integer
+        active_channels:
+          type: integer
+        new_users:
+          type: integer
+
+    GenerateReportRequest:
+      type: object
+      required:
+        - type
+        - period
+        - date_from
+        - date_to
+      properties:
+        type:
+          type: string
+          enum: [user_activity, channel_activity, platform_summary, custom]
+        period:
+          type: string
+          enum: [daily, weekly, monthly, custom]
+        date_from:
+          type: string
+          format: date
+        date_to:
+          type: string
+          format: date
+
+    AdminReportDTO:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          type: string
+        period:
+          type: string
+        date_from:
+          type: string
+          format: date
+        date_to:
+          type: string
+          format: date
+        status:
+          type: string
+          enum: [pending, generating, completed, failed]
+        data:
+          type: object
+        created_at:
+          type: string
+          format: date-time
+        completed_at:
+          type: string
+          format: date-time
+          nullable: true

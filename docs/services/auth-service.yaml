@@ -1,0 +1,659 @@
+openapi: 3.0.3
+info:
+  title: Vela Auth Service API
+  description: |
+    Сервис аутентификации и управления пользователями.
+    
+    **Функции:**
+    - Регистрация и вход пользователей
+    - JWT + Refresh Token аутентификация
+    - 2FA (TOTP) через аутентификатор-приложения
+    - OAuth федерация (Google, GitHub)
+    - RBAC (User, Admin, Moderator)
+    - Управление профилем пользователя
+  version: 2.0.0
+  contact:
+    name: Vela Team
+
+servers:
+  - url: http://localhost:8081/api/v1
+    description: Auth Service (внутренний)
+  - url: http://localhost:8080/api/v1
+    description: API Gateway (внешний)
+
+tags:
+  - name: Health
+  - name: Authentication
+  - name: Two-Factor Authentication
+  - name: OAuth Federation
+  - name: Users (Auth)
+
+paths:
+  /health:
+    get:
+      tags: [Health]
+      summary: Health check
+      operationId: authHealthCheck
+      responses:
+        '200':
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: ok
+
+  /auth/register:
+    post:
+      tags: [Authentication]
+      summary: Регистрация нового пользователя
+      operationId: register
+      x-auth-public: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+      responses:
+        '201':
+          description: Пользователь зарегистрирован
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          description: Пользователь уже существует
+
+  /auth/login:
+    post:
+      tags: [Authentication]
+      summary: Вход по email и паролю
+      operationId: login
+      x-auth-public: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Успешный вход или требуется 2FA
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Аккаунт заблокирован
+
+  /auth/refresh:
+    post:
+      tags: [Authentication]
+      summary: Обновление access token
+      operationId: refreshToken
+      x-auth-public: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshTokenRequest'
+      responses:
+        '200':
+          description: Токены обновлены
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /auth/logout:
+    post:
+      tags: [Authentication]
+      summary: Выход и отзыв refresh токенов
+      operationId: logout
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Выход выполнен
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: Logged out successfully
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /auth/verify:
+    post:
+      tags: [Authentication]
+      summary: Проверка access token (межсервисный)
+      operationId: verifyToken
+      x-auth-public: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - token
+              properties:
+                token:
+                  type: string
+                  example: eyJhbGciOiJIUzI1NiIs...
+      responses:
+        '200':
+          description: Результат проверки токена
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: token verified
+                  data:
+                    type: object
+                    properties:
+                      valid:
+                        type: boolean
+                      userId:
+                        type: string
+                        format: uuid
+                      email:
+                        type: string
+                        format: email
+
+  /auth/2fa/enable:
+    post:
+      tags: [Two-Factor Authentication]
+      summary: Включение 2FA
+      operationId: enable2FA
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Данные для настройки 2FA
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Enable2FAResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /auth/2fa/verify:
+    post:
+      tags: [Two-Factor Authentication]
+      summary: Проверка 2FA кода
+      operationId: verify2FA
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Verify2FARequest'
+      responses:
+        '200':
+          description: 2FA подтверждён, выданы токены
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /auth/federate/{provider}:
+    get:
+      tags: [OAuth Federation]
+      summary: Начало OAuth федерации
+      operationId: federateBegin
+      x-auth-public: true
+      parameters:
+        - name: provider
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [google, github]
+      responses:
+        '302':
+          description: Перенаправление на OAuth провайдера
+
+  /auth/federate/{provider}/callback:
+    get:
+      tags: [OAuth Federation]
+      summary: OAuth callback
+      operationId: federateCallback
+      x-auth-public: true
+      parameters:
+        - name: provider
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [google, github]
+        - name: code
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: state
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        '302':
+          description: Перенаправление на фронтенд
+
+  /auth/federate/link:
+    post:
+      tags: [OAuth Federation]
+      summary: Привязка OAuth аккаунта
+      operationId: federateLink
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LinkProviderRequest'
+      responses:
+        '200':
+          description: OAuth аккаунт привязан
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: OAuth account linked
+                  provider:
+                    type: string
+                  email:
+                    type: string
+                    format: email
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /auth/federate/link/{provider}:
+    delete:
+      tags: [OAuth Federation]
+      summary: Отвязка OAuth аккаунта
+      operationId: federateUnlink
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: provider
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [google, github]
+      responses:
+        '200':
+          description: OAuth аккаунт отвязан
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: OAuth account unlinked
+                  provider:
+                    type: string
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /auth/federate/identities:
+    get:
+      tags: [OAuth Federation]
+      summary: Список привязанных OAuth аккаунтов
+      operationId: federateListIdentities
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Список федеративных идентификаторов
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/FederatedIdentityDTO'
+
+  /users/me:
+    get:
+      tags: [Users (Auth)]
+      summary: Получение профиля текущего пользователя
+      operationId: getUserProfile
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Профиль пользователя
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserProfileDTO'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      tags: [Users (Auth)]
+      summary: Обновление профиля
+      operationId: updateUserProfile
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateProfileRequest'
+      responses:
+        '200':
+          description: Профиль обновлён
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserProfileDTO'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          description: Username уже занят
+
+  /users/me/change-password:
+    post:
+      tags: [Users (Auth)]
+      summary: Смена пароля
+      operationId: changePassword
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChangePasswordRequest'
+      responses:
+        '200':
+          description: Пароль изменён
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: Password updated successfully
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: JWT токен, полученный при регистрации/входе
+
+  responses:
+    BadRequest:
+      description: Bad Request
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Unauthorized:
+      description: Unauthorized
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    NotFound:
+      description: Not Found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+
+  schemas:
+    ErrorResponse:
+      type: object
+      properties:
+        error:
+          type: string
+          example: Bad Request
+        message:
+          type: string
+          example: Invalid input data
+        code:
+          type: string
+          example: AUTH_001
+
+    RegisterRequest:
+      type: object
+      required:
+        - email
+        - password
+        - displayName
+      properties:
+        email:
+          type: string
+          format: email
+          example: user@example.com
+        password:
+          type: string
+          format: password
+          minLength: 8
+          example: mySecurePassword123
+        username:
+          type: string
+          maxLength: 100
+          example: johndoe
+        displayName:
+          type: string
+          maxLength: 100
+          example: John Doe
+        userType:
+          type: string
+          enum: [User, Admin, Moderator]
+          default: User
+
+    LoginRequest:
+      type: object
+      required:
+        - email
+        - password
+      properties:
+        email:
+          type: string
+          format: email
+          example: user@example.com
+        password:
+          type: string
+          format: password
+          example: mySecurePassword123
+        deviceInfo:
+          type: string
+          example: Chrome on Windows
+
+    RefreshTokenRequest:
+      type: object
+      required:
+        - token
+      properties:
+        token:
+          type: string
+          example: eyJhbGciOiJIUzI1NiIs...
+
+    Verify2FARequest:
+      type: object
+      required:
+        - code
+      properties:
+        code:
+          type: string
+          pattern: '^\d{6}$'
+          example: '123456'
+
+    LinkProviderRequest:
+      type: object
+      required:
+        - provider
+        - code
+        - state
+      properties:
+        provider:
+          type: string
+          enum: [google, github]
+        code:
+          type: string
+        state:
+          type: string
+
+    UpdateProfileRequest:
+      type: object
+      properties:
+        displayName:
+          type: string
+          maxLength: 200
+          example: John Updated
+        username:
+          type: string
+          maxLength: 100
+          example: newusername
+
+    ChangePasswordRequest:
+      type: object
+      required:
+        - currentPassword
+        - newPassword
+        - confirmPassword
+      properties:
+        currentPassword:
+          type: string
+          format: password
+          example: oldPassword123
+        newPassword:
+          type: string
+          format: password
+          minLength: 8
+          example: newSecurePassword456
+        confirmPassword:
+          type: string
+          format: password
+          example: newSecurePassword456
+
+    AuthResponse:
+      type: object
+      properties:
+        accessToken:
+          type: string
+          example: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+        refreshToken:
+          type: string
+          example: dGhpcyBpcyBhIHJlZnJlc2ggdG9rZW4...
+        expiresAt:
+          type: string
+          format: date-time
+        user:
+          $ref: '#/components/schemas/UserProfileDTO'
+
+    LoginResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: true
+        requires2FA:
+          type: boolean
+          example: false
+        authSessionId:
+          type: string
+          format: uuid
+        authenticationResult:
+          $ref: '#/components/schemas/AuthResponse'
+
+    Enable2FAResponse:
+      type: object
+      properties:
+        secret:
+          type: string
+          example: JBSWY3DPEHPK3PXP
+        qrCodeUrl:
+          type: string
+          format: uri
+        backupCodes:
+          type: array
+          items:
+            type: string
+          example: ['1234-5678', '9012-3456', '1111-2222']
+
+    UserProfileDTO:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        username:
+          type: string
+        displayName:
+          type: string
+        userType:
+          type: string
+        mfaEnabled:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+
+    FederatedIdentityDTO:
+      type: object
+      properties:
+        provider:
+          type: string
+          example: google
+        email:
+          type: string
+          format: email
+        displayName:
+          type: string
+        avatarUrl:
+          type: string
+          format: uri
+        linkedAt:
+          type: string
+          format: date-time

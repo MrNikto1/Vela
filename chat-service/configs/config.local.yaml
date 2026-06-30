@@ -1,0 +1,40 @@
+# Local Development Configuration
+# This file overrides settings in config.yaml for local development
+
+extends:
+  - config.yaml
+
+server:
+  http:
+    port: 8080
+  websocket:
+    port: 8081
+  grpc:
+    port: 9090
+
+database:
+  postgres:
+    dsn: "host=localhost port=5432 user=postgres password=postgres dbname=chat-service sslmode=disable"
+  cassandra:
+    hosts:
+      - "127.0.0.1:9042"
+    keyspace: "vela_chat"
+  redis:
+    address: "localhost:6379"
+
+broker:
+  rabbitmq:
+    url: "amqp://guest:guest@localhost:5672/"
+
+auth:
+  grpc_address: "localhost:50051"
+  jwt:
+    public_key_path: "./keys/public.pem"
+
+logging:
+  level: debug
+  format: text
+
+monitoring:
+  metrics:
+    enabled: false

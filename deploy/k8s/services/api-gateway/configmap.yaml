@@ -1,0 +1,18 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: gateway-config
+  namespace: vela
+data:
+  GATEWAY_PORT: "8080"
+  ALLOWED_ORIGINS: "*"
+  SERVICE_AUTH: "http://auth.vela.svc.cluster.local:8080"
+  SERVICE_USER_PROFILE: "http://profile.vela.svc.cluster.local:8020"
+  SERVICE_VOICE_VIDEO: "http://voice.vela.svc.cluster.local:8030"
+  SERVICE_NOTIFICATION: "http://notification.vela.svc.cluster.local:8040"
+  SERVICE_CHAT: "http://chat.vela.svc.cluster.local:8080"
+  SERVICE_ANALYTICS: "http://analytics.vela.svc.cluster.local:8050"
+  SERVICE_CONFIG: "http://config.vela.svc.cluster.local:8090"
+  TOKEN_CACHE_TTL_SEC: "300"
+  RATE_LIMIT_REQUESTS: "100"
+  RATE_LIMIT_BURST: "200"

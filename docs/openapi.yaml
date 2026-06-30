@@ -1,0 +1,4470 @@
+openapi: 3.0.3
+info:
+  title: Vela Platform API
+  description: |
+    Полная API-спецификация платформы Vela — микросервисной платформы для командной коммуникации.
+    
+    ## Архитектура
+    - **API Gateway** (:8080) — единая точка входа, маршрутизация, JWT-верификация, rate limiting
+    - **Auth Service** (:8081) — аутентификация, 2FA, OAuth federation, RBAC
+    - **Chat Service** (:8082) — обмен сообщениями, WebSocket, gRPC, E2E-шифрование
+    - **User Profile Service** (:8083) — профили, друзья, настройки приватности
+    - **Notification Service** (:8084) — уведомления (in-app, email, push)
+    - **Voice/Video Service** (:8085) — аудио/видеозвонки, WebRTC, запись
+    - **Analytics Service** (:8086) — сбор событий, метрики, отчёты
+    - **Config Service** (:8090) — централизованная конфигурация микросервисов
+    
+    ## Транспорт
+    - **REST (HTTP)** — основные CRUD-операции
+    - **WebSocket** (`/ws`) — real-time события чата
+    - **gRPC** (:9090) — межсервисное взаимодействие чата
+  version: 2.0.0
+  contact:
+    name: Vela Team
+
+servers:
+  - url: http://localhost:8080/api/v1
+    description: API Gateway (единая точка входа)
+  - url: http://localhost:8081/api/v1
+    description: Auth Service
+  - url: http://localhost:8082/api/v1
+    description: Chat Service (HTTP)
+  - url: http://localhost:8083/api/v1
+    description: User Profile Service
+  - url: http://localhost:8084/api/v1
+    description: Notification Service
+  - url: http://localhost:8085/api/v1
+    description: Voice/Video Service
+  - url: http://localhost:8086/api/v1
+    description: Analytics Service
+  - url: http://localhost:8090/api/v1
+    description: Config Service
+
+paths:
+  # ============================================================================
+  # HEALTH
+  # ============================================================================
+  /health:
+    get:
+      tags:
+        - Health
+      summary: Health check (все сервисы)
+      operationId: healthCheck
+      responses:
+        '200':
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: ok
+
+  # ============================================================================
+  # AUTH SERVICE
+  # ============================================================================
+  /auth/register:
+    post:
+      tags:
+        - Authentication
+      summary: Register a new user
+      operationId: register
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+      responses:
+        '201':
+          description: User registered successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          description: User already exists
+
+  /auth/login:
+    post:
+      tags:
+        - Authentication
+      summary: Login with email and password
+      operationId: login
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Login successful or 2FA required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Account is locked
+
+  /auth/refresh:
+    post:
+      tags:
+        - Authentication
+      summary: Refresh access token
+      operationId: refreshToken
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshTokenRequest'
+      responses:
+        '200':
+          description: Tokens refreshed successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /auth/logout:
+    post:
+      tags:
+        - Authentication
+      summary: Logout and revoke all refresh tokens
+      operationId: logout
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Logged out successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: Logged out successfully
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /auth/verify:
+    post:
+      tags:
+        - Authentication
+      summary: Verify access token (межсервисная)
+      operationId: verifyToken
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - token
+              properties:
+                token:
+                  type: string
+                  example: eyJhbGciOiJIUzI1NiIs...
+      responses:
+        '200':
+          description: Token verification result
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: token verified
+                  data:
+                    type: object
+                    properties:
+                      valid:
+                        type: boolean
+                      userId:
+                        type: string
+                        format: uuid
+                      email:
+                        type: string
+                        format: email
+
+  /auth/2fa/enable:
+    post:
+      tags:
+        - Two-Factor Authentication
+      summary: Enable 2FA for the current user
+      operationId: enable2FA
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: 2FA setup information
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Enable2FAResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /auth/2fa/verify:
+    post:
+      tags:
+        - Two-Factor Authentication
+      summary: Verify 2FA code
+      operationId: verify2FA
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Verify2FARequest'
+      responses:
+        '200':
+          description: 2FA verified, tokens returned
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /auth/federate/{provider}:
+    get:
+      tags:
+        - OAuth Federation
+      summary: Initiate OAuth federation
+      operationId: federateBegin
+      parameters:
+        - name: provider
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [google, github]
+          description: OAuth provider
+      responses:
+        '302':
+          description: Redirect to OAuth provider
+      x-auth-public: true
+
+  /auth/federate/{provider}/callback:
+    get:
+      tags:
+        - OAuth Federation
+      summary: OAuth callback handler
+      operationId: federateCallback
+      parameters:
+        - name: provider
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [google, github]
+        - name: code
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: state
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        '302':
+          description: Redirect to frontend with tokens
+      x-auth-public: true
+
+  /auth/federate/link:
+    post:
+      tags:
+        - OAuth Federation
+      summary: Link OAuth account to existing user
+      operationId: federateLink
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LinkProviderRequest'
+      responses:
+        '200':
+          description: OAuth account linked
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: OAuth account linked
+                  provider:
+                    type: string
+                  email:
+                    type: string
+                    format: email
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /auth/federate/link/{provider}:
+    delete:
+      tags:
+        - OAuth Federation
+      summary: Unlink OAuth account
+      operationId: federateUnlink
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: provider
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [google, github]
+      responses:
+        '200':
+          description: OAuth account unlinked
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: OAuth account unlinked
+                  provider:
+                    type: string
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /auth/federate/identities:
+    get:
+      tags:
+        - OAuth Federation
+      summary: List linked OAuth identities
+      operationId: federateListIdentities
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: List of linked identities
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/FederatedIdentityDTO'
+
+  /users/me:
+    get:
+      tags:
+        - Users (Auth)
+      summary: Get current user profile
+      operationId: getUserProfile
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: User profile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserProfileDTO'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      tags:
+        - Users (Auth)
+      summary: Update current user profile
+      operationId: updateUserProfile
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateProfileRequestAuth'
+      responses:
+        '200':
+          description: Profile updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserProfileDTO'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          description: Username already taken
+
+  /users/me/change-password:
+    post:
+      tags:
+        - Users (Auth)
+      summary: Change current user password
+      operationId: changePassword
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChangePasswordRequest'
+      responses:
+        '200':
+          description: Password updated successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: Password updated successfully
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  # ============================================================================
+  # CHAT SERVICE
+  # ============================================================================
+  /chats:
+    post:
+      tags:
+        - Chats
+      summary: Create a chat (direct/group/channel)
+      operationId: createChat
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateChatRequest'
+      responses:
+        '201':
+          description: Chat created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChatResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /chats/{id}:
+    get:
+      tags:
+        - Chats
+      summary: Get chat info
+      operationId: getChat
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Chat info
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChatResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      tags:
+        - Chats
+      summary: Delete a chat
+      operationId: deleteChat
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Chat deleted
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: ok
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /chats/{id}/members:
+    post:
+      tags:
+        - Chats Members
+      summary: Add member to chat
+      operationId: addChatMember
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - user_id
+              properties:
+                user_id:
+                  type: string
+                  format: uuid
+                role:
+                  type: string
+                  enum: [member, admin]
+                  default: member
+      responses:
+        '200':
+          description: Member added
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: ok
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /chats/{id}/members/{userId}:
+    delete:
+      tags:
+        - Chats Members
+      summary: Remove member from chat
+      operationId: removeChatMember
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Member removed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: ok
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /chats/{id}/members/list:
+    get:
+      tags:
+        - Chats Members
+      summary: List chat members
+      operationId: listChatMembers
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Chat members list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  members:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/MemberDTO'
+
+  /chats/{id}/messages:
+    get:
+      tags:
+        - Messages
+      summary: Get message history (paginated)
+      operationId: getMessageHistory
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 50
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            default: 0
+      responses:
+        '200':
+          description: Message history
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  messages:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/MessageDTO'
+                  total:
+                    type: integer
+                  limit:
+                    type: integer
+                  offset:
+                    type: integer
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      tags:
+        - Messages
+      summary: Send a message
+      operationId: sendMessage
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SendMessageRequest'
+      responses:
+        '201':
+          description: Message sent
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message_id:
+                    type: string
+                    format: uuid
+                  sent_at:
+                    type: string
+                    format: date-time
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /chats/{id}/messages/{msgId}:
+    patch:
+      tags:
+        - Messages
+      summary: Edit a message
+      operationId: editMessage
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: msgId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - content
+              properties:
+                content:
+                  type: string
+      responses:
+        '200':
+          description: Message edited
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: ok
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    delete:
+      tags:
+        - Messages
+      summary: Delete a message
+      operationId: deleteMessage
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: msgId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Message deleted
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: ok
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /chats/{id}/files:
+    post:
+      tags:
+        - Messages
+      summary: Upload file to chat
+      operationId: uploadFile
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+                - file
+              properties:
+                file:
+                  type: string
+                  format: binary
+                reply_to_id:
+                  type: string
+                  format: uuid
+      responses:
+        '201':
+          description: File uploaded
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message_id:
+                    type: string
+                    format: uuid
+                  url:
+                    type: string
+                  file_name:
+                    type: string
+                  file_size:
+                    type: integer
+                  mime_type:
+                    type: string
+                  sent_at:
+                    type: string
+                    format: date-time
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /chats/{id}/voice:
+    post:
+      tags:
+        - Messages
+      summary: Upload voice message to chat
+      operationId: uploadVoice
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+                - file
+              properties:
+                file:
+                  type: string
+                  format: binary
+                duration_ms:
+                  type: integer
+                reply_to_id:
+                  type: string
+                  format: uuid
+      responses:
+        '201':
+          description: Voice message uploaded
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message_id:
+                    type: string
+                    format: uuid
+                  url:
+                    type: string
+                  duration_ms:
+                    type: integer
+                  mime_type:
+                    type: string
+                  sent_at:
+                    type: string
+                    format: date-time
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  # ============================================================================
+  # USER PROFILE SERVICE
+  # ============================================================================
+  /users/profile/me:
+    get:
+      tags:
+        - User Profiles
+      summary: Get own profile
+      operationId: getMyProfile
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Own profile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FullProfileDTO'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    patch:
+      tags:
+        - User Profiles
+      summary: Update own profile
+      operationId: updateMyProfile
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateProfileRequestProfile'
+      responses:
+        '200':
+          description: Profile updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FullProfileDTO'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /users/profile/me/avatar:
+    post:
+      tags:
+        - User Profiles
+      summary: Upload avatar
+      operationId: uploadAvatar
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+                - avatar
+              properties:
+                avatar:
+                  type: string
+                  format: binary
+      responses:
+        '200':
+          description: Avatar uploaded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FullProfileDTO'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /users/profile/me/status:
+    post:
+      tags:
+        - User Profiles
+      summary: Change online status
+      operationId: updateStatus
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - status
+              properties:
+                status:
+                  type: string
+                  enum: [online, offline, away, busy]
+      responses:
+        '200':
+          description: Status updated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: ok
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /users/profile/me/settings:
+    put:
+      tags:
+        - User Profiles
+      summary: Update profile settings
+      operationId: updateProfileSettings
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                language:
+                  type: string
+                  example: ru
+                timezone:
+                  type: string
+                  example: Europe/Moscow
+                theme:
+                  type: string
+                  enum: [light, dark, system]
+      responses:
+        '200':
+          description: Settings updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FullProfileDTO'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /users/profile/search:
+    get:
+      tags:
+        - User Profiles
+      summary: Search users
+      operationId: searchUsers
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 20
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            default: 0
+      responses:
+        '200':
+          description: Search results
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ProfileSearchDTO'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /users/profile/{id}:
+    get:
+      tags:
+        - User Profiles
+      summary: Get user profile by ID
+      operationId: getUserByID
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: User profile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProfileSearchDTO'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /users/friends:
+    get:
+      tags:
+        - Friends
+      summary: List friends
+      operationId: listFriends
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Friends list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/FriendDTO'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      tags:
+        - Friends
+      summary: Send friend request
+      operationId: sendFriendRequest
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - friend_id
+              properties:
+                friend_id:
+                  type: string
+                  format: uuid
+      responses:
+        '200':
+          description: Friend request sent
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: pending
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /users/friends/requests:
+    get:
+      tags:
+        - Friends
+      summary: List incoming friend requests
+      operationId: listFriendRequests
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Friend requests list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/FriendDTO'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /users/friends/{friendId}:
+    patch:
+      tags:
+        - Friends
+      summary: Accept or decline friend request
+      operationId: handleFriendRequest
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: friendId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - action
+              properties:
+                action:
+                  type: string
+                  enum: [accept, decline]
+      responses:
+        '200':
+          description: Request handled
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: accepted
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    delete:
+      tags:
+        - Friends
+      summary: Remove or block friend
+      operationId: removeFriend
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: friendId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Friend removed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: removed
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /users/privacy:
+    get:
+      tags:
+        - Privacy Settings
+      summary: Get privacy settings
+      operationId: getPrivacySettings
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Privacy settings
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PrivacySettingsDTO'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    put:
+      tags:
+        - Privacy Settings
+      summary: Update privacy settings
+      operationId: updatePrivacySettings
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                show_online_status:
+                  type: boolean
+                show_last_seen:
+                  type: boolean
+                allow_friend_requests:
+                  type: boolean
+                show_in_search:
+                  type: boolean
+      responses:
+        '200':
+          description: Privacy settings updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PrivacySettingsDTO'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  # ============================================================================
+  # NOTIFICATION SERVICE
+  # ============================================================================
+  /notifications:
+    get:
+      tags:
+        - Notifications
+      summary: List notifications (paginated)
+      operationId: listNotifications
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 50
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            default: 0
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [unread, read, all]
+            default: all
+      responses:
+        '200':
+          description: Notifications list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/NotificationDTO'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /notifications/{id}/read:
+    post:
+      tags:
+        - Notifications
+      summary: Mark notification as read
+      operationId: markNotificationRead
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Notification marked as read
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: Notification marked as read
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /notifications/read-all:
+    post:
+      tags:
+        - Notifications
+      summary: Mark all notifications as read
+      operationId: markAllNotificationsRead
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: All notifications marked as read
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: All notifications marked as read
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /notifications/preferences:
+    get:
+      tags:
+        - Notifications
+      summary: Get notification preferences
+      operationId: getNotificationPreferences
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Notification preferences
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PreferenceDTO'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    put:
+      tags:
+        - Notifications
+      summary: Update notification preferences
+      operationId: updateNotificationPreferences
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdatePreferencesRequest'
+      responses:
+        '200':
+          description: Preferences updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PreferenceDTO'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  # ============================================================================
+  # VOICE/VIDEO SERVICE
+  # ============================================================================
+  /voice/active:
+    get:
+      tags:
+        - Voice/Video Calls
+      summary: Get active call for current user
+      operationId: getActiveCall
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Active call info
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CallDTO'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: No active call
+
+  /voice/call:
+    post:
+      tags:
+        - Voice/Video Calls
+      summary: Create a new call
+      operationId: createCall
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateCallRequest'
+      responses:
+        '201':
+          description: Call created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CallDTO'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /voice/call/{id}/join:
+    post:
+      tags:
+        - Voice/Video Calls
+      summary: Join a call
+      operationId: joinCall
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Joined call
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: Joined call
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /voice/call/{id}/leave:
+    post:
+      tags:
+        - Voice/Video Calls
+      summary: Leave a call
+      operationId: leaveCall
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Left call
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: Left call
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /voice/call/{id}/end:
+    post:
+      tags:
+        - Voice/Video Calls
+      summary: End a call
+      operationId: endCall
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Call ended
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: Call ended
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /voice/call/{id}/audio/toggle:
+    post:
+      tags:
+        - Voice/Video Calls
+      summary: Toggle microphone
+      operationId: toggleAudio
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Audio toggled
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ParticipantDTO'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /voice/call/{id}/video/toggle:
+    post:
+      tags:
+        - Voice/Video Calls
+      summary: Toggle camera
+      operationId: toggleVideo
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Video toggled
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ParticipantDTO'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /voice/call/{id}/screen/toggle:
+    post:
+      tags:
+        - Voice/Video Calls
+      summary: Toggle screen share
+      operationId: toggleScreenShare
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Screen share toggled
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ParticipantDTO'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /voice/call/{id}/focus/enable:
+    post:
+      tags:
+        - Voice/Video Calls
+      summary: Enable focus mode
+      operationId: enableFocusMode
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Focus mode enabled
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: Focus mode enabled
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /voice/call/{id}/focus/disable:
+    post:
+      tags:
+        - Voice/Video Calls
+      summary: Disable focus mode
+      operationId: disableFocusMode
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Focus mode disabled
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: Focus mode disabled
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /voice/call/{id}/hand/raise:
+    post:
+      tags:
+        - Voice/Video Calls
+      summary: Raise hand
+      operationId: raiseHand
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Hand raised
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: Hand raised
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /voice/call/{id}/hand/lower:
+    post:
+      tags:
+        - Voice/Video Calls
+      summary: Lower hand
+      operationId: lowerHand
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Hand lowered
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: Hand lowered
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /voice/call/{id}/recording/start:
+    post:
+      tags:
+        - Voice/Video Calls
+      summary: Start recording
+      operationId: startRecording
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Recording started
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecordingDTO'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /voice/call/{id}/recording/stop:
+    post:
+      tags:
+        - Voice/Video Calls
+      summary: Stop recording
+      operationId: stopRecording
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StopRecordingRequest'
+      responses:
+        '200':
+          description: Recording stopped
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecordingDTO'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /voice/turn/credentials:
+    get:
+      tags:
+        - Voice/Video Calls
+      summary: Get TURN credentials
+      operationId: getTURNCredentials
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: TURN credentials
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TURNDTO'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /voice/signal:
+    post:
+      tags:
+        - Voice/Video Calls
+      summary: WebRTC signaling
+      operationId: webrtcSignal
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SignalRequest'
+      responses:
+        '200':
+          description: Signal processed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: Signal sent
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /voice/e2e/keys/exchange:
+    post:
+      tags:
+        - Voice/Video Calls
+      summary: Exchange E2E encryption keys
+      operationId: exchangeE2EKeys
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - publicKey
+              properties:
+                publicKey:
+                  type: string
+      responses:
+        '200':
+          description: Keys exchanged
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: Keys exchanged
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /voice/e2e/keys/public/{userId}:
+    get:
+      tags:
+        - Voice/Video Calls
+      summary: Get user's public E2E key
+      operationId: getE2EPublicKey
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Public key
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  userId:
+                    type: string
+                    format: uuid
+                  publicKey:
+                    type: string
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /voice/e2e/signal/encrypted:
+    post:
+      tags:
+        - Voice/Video Calls
+      summary: Send encrypted signaling data
+      operationId: sendEncryptedSignal
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EncryptedSignalRequest'
+      responses:
+        '200':
+          description: Encrypted signal sent
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: Encrypted signal sent
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  # ============================================================================
+  # ANALYTICS SERVICE
+  # ============================================================================
+  /analytics/events:
+    post:
+      tags:
+        - Analytics
+      summary: Ingest analytics event
+      operationId: ingestEvent
+      security:
+        - ApiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/IngestEventRequest'
+      responses:
+        '201':
+          description: Event ingested
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: string
+                    format: uuid
+        '400':
+          $ref: '#/components/responses/BadRequest'
+    get:
+      tags:
+        - Analytics
+      summary: List analytics events
+      operationId: listEvents
+      security:
+        - ApiKeyAuth: []
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 50
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            default: 0
+        - name: type
+          in: query
+          schema:
+            type: string
+        - name: user_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: date_from
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: date_to
+          in: query
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: Events list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AnalyticsEventDTO'
+
+  /analytics/events/{id}:
+    get:
+      tags:
+        - Analytics
+      summary: Get analytics event by ID
+      operationId: getEventByID
+      security:
+        - ApiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Event details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AnalyticsEventDTO'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /analytics/activities:
+    get:
+      tags:
+        - Analytics
+      summary: Get user activities
+      operationId: getUserActivities
+      security:
+        - ApiKeyAuth: []
+      parameters:
+        - name: user_id
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: date_from
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: date_to
+          in: query
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: User activities
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/UserActivityDTO'
+
+  /analytics/user-metrics:
+    get:
+      tags:
+        - Analytics
+      summary: Get user daily metrics
+      operationId: getUserDailyMetrics
+      security:
+        - ApiKeyAuth: []
+      parameters:
+        - name: user_id
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: date_from
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: date_to
+          in: query
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: User daily metrics
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/UserDailyMetricDTO'
+
+  /analytics/channel-activity:
+    get:
+      tags:
+        - Analytics
+      summary: Get channel daily activity
+      operationId: getChannelActivity
+      security:
+        - ApiKeyAuth: []
+      parameters:
+        - name: channel_id
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: date_from
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: date_to
+          in: query
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: Channel daily activity
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ChannelDailyActivityDTO'
+
+  /analytics/platform-metrics:
+    get:
+      tags:
+        - Analytics
+      summary: Get platform daily metrics
+      operationId: getPlatformMetrics
+      security:
+        - ApiKeyAuth: []
+      parameters:
+        - name: date_from
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: date_to
+          in: query
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: Platform metrics
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PlatformDailyMetricDTO'
+
+  /analytics/platform-metrics/latest:
+    get:
+      tags:
+        - Analytics
+      summary: Get latest platform metrics
+      operationId: getLatestPlatformMetrics
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Latest platform metrics
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlatformDailyMetricDTO'
+
+  /analytics/metrics/users/daily:
+    get:
+      tags:
+        - Analytics Metrics
+      summary: Get daily active users
+      operationId: getDAU
+      security:
+        - ApiKeyAuth: []
+      parameters:
+        - name: date
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: DAU metrics
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  date:
+                    type: string
+                    format: date
+                  daily_active_users:
+                    type: integer
+                  total_messages:
+                    type: integer
+                  total_calls:
+                    type: integer
+                  total_files:
+                    type: integer
+                  active_channels:
+                    type: integer
+
+  /analytics/metrics/users/weekly:
+    get:
+      tags:
+        - Analytics Metrics
+      summary: Get weekly active users
+      operationId: getWAU
+      security:
+        - ApiKeyAuth: []
+      parameters:
+        - name: week_start
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: WAU metrics
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlatformWeeklyMetricDTO'
+
+  /analytics/metrics/users/monthly:
+    get:
+      tags:
+        - Analytics Metrics
+      summary: Get monthly active users
+      operationId: getMAU
+      security:
+        - ApiKeyAuth: []
+      parameters:
+        - name: month
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: MAU metrics
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlatformMonthlyMetricDTO'
+
+  /analytics/metrics/global:
+    get:
+      tags:
+        - Analytics Metrics
+      summary: Get global platform stats
+      operationId: getGlobalStats
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Global stats
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  daily:
+                    type: object
+                  weekly:
+                    type: object
+                  monthly:
+                    type: object
+
+  /analytics/admin/reports:
+    get:
+      tags:
+        - Analytics Admin
+      summary: List admin reports
+      operationId: listAdminReports
+      security:
+        - ApiKeyAuth: []
+      parameters:
+        - name: type
+          in: query
+          schema:
+            type: string
+        - name: period
+          in: query
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 20
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            default: 0
+      responses:
+        '200':
+          description: Reports list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AdminReportDTO'
+    post:
+      tags:
+        - Analytics Admin
+      summary: Generate admin report
+      operationId: generateAdminReport
+      security:
+        - ApiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GenerateReportRequest'
+      responses:
+        '201':
+          description: Report generated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminReportDTO'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+  /analytics/admin/reports/{id}:
+    get:
+      tags:
+        - Analytics Admin
+      summary: Get report by ID
+      operationId: getAdminReport
+      security:
+        - ApiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Report details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminReportDTO'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      tags:
+        - Analytics Admin
+      summary: Delete admin report
+      operationId: deleteAdminReport
+      security:
+        - ApiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Report deleted
+
+  # ============================================================================
+  # CONFIG SERVICE
+  # ============================================================================
+  /config/instances:
+    get:
+      tags:
+        - Config Service
+      summary: List all service instances
+      operationId: listInstances
+      responses:
+        '200':
+          description: Instances list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/InstanceDTO'
+    post:
+      tags:
+        - Config Service
+      summary: Create a service instance
+      operationId: createInstance
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateInstanceRequest'
+      responses:
+        '200':
+          description: Instance created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    $ref: '#/components/schemas/InstanceDTO'
+                  message:
+                    type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+  /config/instances/{id}:
+    get:
+      tags:
+        - Config Service
+      summary: Get instance by ID
+      operationId: getInstance
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Instance details
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    $ref: '#/components/schemas/InstanceDTO'
+        '404':
+          $ref: '#/components/responses/NotFoundConfig'
+    put:
+      tags:
+        - Config Service
+      summary: Update an instance
+      operationId: updateInstance
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateInstanceRequest'
+      responses:
+        '200':
+          description: Instance updated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    $ref: '#/components/schemas/InstanceDTO'
+    delete:
+      tags:
+        - Config Service
+      summary: Delete an instance
+      operationId: deleteInstance
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Instance deleted
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message:
+                    type: string
+                    example: deleted
+
+  /config/service-mesh:
+    get:
+      tags:
+        - Config Service
+      summary: List service mesh rules
+      operationId: listMeshRules
+      responses:
+        '200':
+          description: Mesh rules
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/MeshRuleDTO'
+    post:
+      tags:
+        - Config Service
+      summary: Create service mesh rule
+      operationId: createMeshRule
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateMeshRuleRequest'
+      responses:
+        '200':
+          description: Mesh rule created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    $ref: '#/components/schemas/MeshRuleDTO'
+                  message:
+                    type: string
+
+  /config/service-mesh/{id}:
+    delete:
+      tags:
+        - Config Service
+      summary: Delete service mesh rule
+      operationId: deleteMeshRule
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Mesh rule deleted
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message:
+                    type: string
+                    example: deleted
+
+  /config/network-policies:
+    get:
+      tags:
+        - Config Service
+      summary: List network policies
+      operationId: listNetworkPolicies
+      responses:
+        '200':
+          description: Network policies
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/NetworkPolicyDTO'
+    post:
+      tags:
+        - Config Service
+      summary: Create network policy
+      operationId: createNetworkPolicy
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateNetworkPolicyRequest'
+      responses:
+        '200':
+          description: Policy created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    $ref: '#/components/schemas/NetworkPolicyDTO'
+                  message:
+                    type: string
+
+  /config/network-policies/{id}:
+    delete:
+      tags:
+        - Config Service
+      summary: Delete network policy
+      operationId: deleteNetworkPolicy
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Policy deleted
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message:
+                    type: string
+                    example: deleted
+
+  /config/datastores:
+    get:
+      tags:
+        - Config Service
+      summary: List datastores
+      operationId: listDataStores
+      responses:
+        '200':
+          description: Datastores list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/DataStoreDTO'
+    post:
+      tags:
+        - Config Service
+      summary: Create datastore
+      operationId: createDataStore
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateDataStoreRequest'
+      responses:
+        '200':
+          description: Datastore created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    $ref: '#/components/schemas/DataStoreDTO'
+                  message:
+                    type: string
+
+  /config/datastores/{id}:
+    get:
+      tags:
+        - Config Service
+      summary: Get datastore by ID
+      operationId: getDataStore
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Datastore details
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    $ref: '#/components/schemas/DataStoreDTO'
+    delete:
+      tags:
+        - Config Service
+      summary: Delete datastore
+      operationId: deleteDataStore
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Datastore deleted
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message:
+                    type: string
+                    example: deleted
+
+  /config/datastores/{id}/access:
+    post:
+      tags:
+        - Config Service
+      summary: Grant access to datastore
+      operationId: grantAccess
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - service
+                - role
+                - read
+                - write
+                - admin
+              properties:
+                service:
+                  type: string
+                role:
+                  type: string
+                read:
+                  type: boolean
+                write:
+                  type: boolean
+                admin:
+                  type: boolean
+      responses:
+        '200':
+          description: Access granted
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message:
+                    type: string
+
+  /config/monitoring:
+    get:
+      tags:
+        - Config Service
+      summary: Get monitoring configuration
+      operationId: getMonitorConfig
+      responses:
+        '200':
+          description: Monitoring config
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+
+  /config/topology:
+    get:
+      tags:
+        - Config Service
+      summary: Get service topology
+      operationId: getTopology
+      responses:
+        '200':
+          description: Service topology
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+
+  /config/traffic:
+    get:
+      tags:
+        - Config Service
+      summary: Get traffic analysis rules
+      operationId: getTrafficRules
+      responses:
+        '200':
+          description: Traffic rules
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/TrafficRuleDTO'
+    post:
+      tags:
+        - Config Service
+      summary: Create traffic rule
+      operationId: createTrafficRule
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateTrafficRuleRequest'
+      responses:
+        '200':
+          description: Traffic rule created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    $ref: '#/components/schemas/TrafficRuleDTO'
+                  message:
+                    type: string
+
+  /config/traffic/{id}:
+    delete:
+      tags:
+        - Config Service
+      summary: Delete traffic rule
+      operationId: deleteTrafficRule
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Traffic rule deleted
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message:
+                    type: string
+                    example: deleted
+
+  # ============================================================================
+  # WEBSOCKET (Chat Service)
+  # ============================================================================
+  /ws:
+    get:
+      tags:
+        - WebSocket
+      summary: WebSocket connection endpoint
+      description: |
+        Устанавливает WebSocket-соединение для real-time событий чата.
+        Поддерживаются следующие события:
+        
+        **Client → Server:**
+        - `auth` — аутентификация (token)
+        - `message.send` — отправка сообщения
+        - `message.edit` — редактирование сообщения
+        - `message.delete` — удаление сообщения
+        - `voice.send` — отправка голосового сообщения
+        - `file.send` — отправка файла
+        - `typing` — индикатор печатания
+        - `chat.join` — присоединение к чату
+        - `chat.leave` — выход из чата
+        - `chat.history` — запрос истории
+        - `e2e.key_exchange` — обмен E2E-ключами
+        - `e2e.message` — E2E-зашифрованное сообщение
+        
+        **Server → Client:**
+        - `message.new` — новое сообщение
+        - `message.edited` — сообщение изменено
+        - `message.deleted` — сообщение удалено
+        - `typing.start` — пользователь начал печатать
+        - `typing.stop` — пользователь перестал печатать
+        - `presence.online` — пользователь онлайн
+        - `presence.offline` — пользователь офлайн
+        - `presence.typing` — статус печатания
+        - `ack` — подтверждение доставки
+        - `error` — ошибка
+      operationId: websocketConnect
+      parameters:
+        - name: token
+          in: query
+          required: true
+          schema:
+            type: string
+          description: JWT token for authentication
+      responses:
+        '101':
+          description: Switching Protocols to WebSocket
+        '400':
+          description: Missing token
+        '401':
+          description: Invalid token
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: JWT токен доступа, полученный при аутентификации
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-API-Key
+      description: API-ключ для доступа к Analytics Service
+
+  responses:
+    BadRequest:
+      description: Bad Request
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Unauthorized:
+      description: Unauthorized
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    NotFound:
+      description: Not Found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    NotFoundConfig:
+      description: Not Found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ConfigErrorResponse'
+
+  schemas:
+    # =========================================================================
+    # ERROR RESPONSES
+    # =========================================================================
+    ErrorResponse:
+      type: object
+      properties:
+        error:
+          type: string
+          example: Bad Request
+        message:
+          type: string
+          example: Invalid input data
+        code:
+          type: string
+          example: ERR_001
+
+    ConfigErrorResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: false
+        error:
+          type: string
+          example: Not Found
+        code:
+          type: string
+
+    # =========================================================================
+    # AUTH SERVICE SCHEMAS
+    # =========================================================================
+    RegisterRequest:
+      type: object
+      required:
+        - email
+        - password
+        - displayName
+      properties:
+        email:
+          type: string
+          format: email
+          example: user@example.com
+        password:
+          type: string
+          format: password
+          minLength: 8
+          example: mySecurePassword123
+        username:
+          type: string
+          maxLength: 100
+          example: johndoe
+        displayName:
+          type: string
+          maxLength: 100
+          example: John Doe
+        userType:
+          type: string
+          enum: [User, Admin, Moderator]
+          default: User
+
+    LoginRequest:
+      type: object
+      required:
+        - email
+        - password
+      properties:
+        email:
+          type: string
+          format: email
+          example: user@example.com
+        password:
+          type: string
+          format: password
+          example: mySecurePassword123
+        deviceInfo:
+          type: string
+          example: Chrome on Windows
+
+    RefreshTokenRequest:
+      type: object
+      required:
+        - token
+      properties:
+        token:
+          type: string
+          example: eyJhbGciOiJIUzI1NiIs...
+
+    Verify2FARequest:
+      type: object
+      required:
+        - code
+      properties:
+        code:
+          type: string
+          pattern: '^\d{6}$'
+          example: '123456'
+
+    LinkProviderRequest:
+      type: object
+      required:
+        - provider
+        - code
+        - state
+      properties:
+        provider:
+          type: string
+          enum: [google, github]
+        code:
+          type: string
+        state:
+          type: string
+
+    UpdateProfileRequestAuth:
+      type: object
+      properties:
+        displayName:
+          type: string
+          maxLength: 200
+          example: John Updated
+        username:
+          type: string
+          maxLength: 100
+          example: newusername
+
+    ChangePasswordRequest:
+      type: object
+      required:
+        - currentPassword
+        - newPassword
+        - confirmPassword
+      properties:
+        currentPassword:
+          type: string
+          format: password
+          example: oldPassword123
+        newPassword:
+          type: string
+          format: password
+          minLength: 8
+          example: newSecurePassword456
+        confirmPassword:
+          type: string
+          format: password
+          example: newSecurePassword456
+
+    AuthResponse:
+      type: object
+      properties:
+        accessToken:
+          type: string
+          example: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+        refreshToken:
+          type: string
+          example: dGhpcyBpcyBhIHJlZnJlc2ggdG9rZW4...
+        expiresAt:
+          type: string
+          format: date-time
+          example: '2025-01-01T12:00:00Z'
+        user:
+          $ref: '#/components/schemas/UserProfileDTO'
+
+    LoginResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: true
+        requires2FA:
+          type: boolean
+          example: false
+        authSessionId:
+          type: string
+          format: uuid
+          example: 550e8400-e29b-41d4-a716-446655440000
+        authenticationResult:
+          $ref: '#/components/schemas/AuthResponse'
+
+    Enable2FAResponse:
+      type: object
+      properties:
+        secret:
+          type: string
+          example: JBSWY3DPEHPK3PXP
+        qrCodeUrl:
+          type: string
+          format: uri
+          example: otpauth://totp/Vela:user@example.com?secret=JBSWY3DPEHPK3PXP&issuer=Vela
+        backupCodes:
+          type: array
+          items:
+            type: string
+          example: ['1234-5678', '9012-3456', '1111-2222']
+
+    UserProfileDTO:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: 550e8400-e29b-41d4-a716-446655440000
+        email:
+          type: string
+          format: email
+          example: user@example.com
+        username:
+          type: string
+          example: johndoe
+        displayName:
+          type: string
+          example: John Doe
+        userType:
+          type: string
+          example: User
+        mfaEnabled:
+          type: boolean
+          example: false
+        createdAt:
+          type: string
+          format: date-time
+          example: '2025-01-01T00:00:00Z'
+
+    FederatedIdentityDTO:
+      type: object
+      properties:
+        provider:
+          type: string
+          example: google
+        email:
+          type: string
+          format: email
+        displayName:
+          type: string
+        avatarUrl:
+          type: string
+          format: uri
+        linkedAt:
+          type: string
+          format: date-time
+
+    # =========================================================================
+    # CHAT SERVICE SCHEMAS
+    # =========================================================================
+    CreateChatRequest:
+      type: object
+      required:
+        - type
+        - members
+      properties:
+        type:
+          type: string
+          enum: [direct, group, channel]
+          description: Тип чата
+        name:
+          type: string
+          maxLength: 200
+          description: Название (для group/channel)
+        description:
+          type: string
+          maxLength: 2000
+          description: Описание (для group/channel)
+        members:
+          type: array
+          items:
+            type: string
+            format: uuid
+          minItems: 1
+          description: ID участников
+
+    ChatResponse:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        description:
+          type: string
+        type:
+          type: string
+          enum: [direct, group, channel]
+        avatar_url:
+          type: string
+          format: uri
+        owner_id:
+          type: string
+          format: uuid
+        members:
+          type: array
+          items:
+            $ref: '#/components/schemas/MemberDTO'
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    MemberDTO:
+      type: object
+      properties:
+        user_id:
+          type: string
+          format: uuid
+        role:
+          type: string
+          enum: [member, admin, owner]
+        joined_at:
+          type: string
+          format: date-time
+
+    SendMessageRequest:
+      type: object
+      required:
+        - content
+      properties:
+        content:
+          type: string
+          description: Текст сообщения (или E2E-зашифрованный контент)
+        plain_hash:
+          type: string
+          description: SHA-256 хеш открытого текста (для E2E)
+        media_url:
+          type: string
+          format: uri
+          description: URL прикреплённого медиа
+        reply_to_id:
+          type: string
+          format: uuid
+          description: ID сообщения, на которое отвечаем
+
+    MessageDTO:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        chat_id:
+          type: string
+          format: uuid
+        sender_id:
+          type: string
+          format: uuid
+        type:
+          type: integer
+          description: Тип сообщения (0=text, 1=file, 2=voice, etc.)
+        content:
+          type: string
+        plain_hash:
+          type: string
+        media_url:
+          type: string
+          format: uri
+        file_name:
+          type: string
+        file_size:
+          type: integer
+        mime_type:
+          type: string
+        duration_ms:
+          type: integer
+        reply_to_id:
+          type: string
+          format: uuid
+        is_edited:
+          type: boolean
+        is_deleted:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+        edited_at:
+          type: string
+          format: date-time
+        deleted_at:
+          type: string
+          format: date-time
+
+    WSMessage:
+      type: object
+      description: Формат WebSocket-сообщения (клиент → сервер)
+      properties:
+        event:
+          type: string
+          enum:
+            - auth
+            - message.send
+            - message.edit
+            - message.delete
+            - voice.send
+            - file.send
+            - typing
+            - chat.join
+            - chat.leave
+            - chat.history
+            - e2e.key_exchange
+            - e2e.message
+        payload:
+          type: object
+
+    WSResponse:
+      type: object
+      description: Формат WebSocket-сообщения (сервер → клиент)
+      properties:
+        event:
+          type: string
+          enum:
+            - message.new
+            - message.edited
+            - message.deleted
+            - typing.start
+            - typing.stop
+            - presence.online
+            - presence.offline
+            - presence.typing
+            - ack
+            - error
+        payload:
+          type: object
+        error:
+          type: string
+
+    WSMessagePayload:
+      type: object
+      properties:
+        chat_id:
+          type: string
+          format: uuid
+        content:
+          type: string
+        plain_hash:
+          type: string
+        media_url:
+          type: string
+        file_name:
+          type: string
+        file_size:
+          type: integer
+        mime_type:
+          type: string
+        duration_ms:
+          type: integer
+        reply_to_id:
+          type: string
+          format: uuid
+
+    WSE2EKeyExchangePayload:
+      type: object
+      properties:
+        chat_id:
+          type: string
+          format: uuid
+        recipient_id:
+          type: string
+          format: uuid
+        public_key:
+          type: string
+        encrypted_key:
+          type: string
+
+    WSE2EMessagePayload:
+      type: object
+      properties:
+        chat_id:
+          type: string
+          format: uuid
+        encrypted_content:
+          type: string
+        plain_hash:
+          type: string
+        iv:
+          type: string
+        reply_to_id:
+          type: string
+          format: uuid
+
+    # =========================================================================
+    # USER PROFILE SERVICE SCHEMAS
+    # =========================================================================
+    FullProfileDTO:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        username:
+          type: string
+        display_name:
+          type: string
+        bio:
+          type: string
+        avatar_url:
+          type: string
+          format: uri
+        language:
+          type: string
+        timezone:
+          type: string
+        theme:
+          type: string
+        user_type:
+          type: string
+        online_status:
+          type: string
+          enum: [online, offline, away, busy]
+        last_seen_at:
+          type: string
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    ProfileSearchDTO:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        username:
+          type: string
+        display_name:
+          type: string
+        avatar_url:
+          type: string
+          format: uri
+        online_status:
+          type: string
+          enum: [online, offline, away, busy]
+
+    UpdateProfileRequestProfile:
+      type: object
+      properties:
+        display_name:
+          type: string
+          maxLength: 200
+        bio:
+          type: string
+          maxLength: 2000
+        language:
+          type: string
+          example: ru
+        timezone:
+          type: string
+          example: Europe/Moscow
+        theme:
+          type: string
+          enum: [light, dark, system]
+
+    FriendDTO:
+      type: object
+      properties:
+        user_id:
+          type: string
+          format: uuid
+        friend_id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [pending, accepted, blocked, declined]
+        created_at:
+          type: string
+          format: date-time
+
+    PrivacySettingsDTO:
+      type: object
+      properties:
+        show_online_status:
+          type: boolean
+        show_last_seen:
+          type: boolean
+        allow_friend_requests:
+          type: boolean
+        show_in_search:
+          type: boolean
+
+    # =========================================================================
+    # NOTIFICATION SERVICE SCHEMAS
+    # =========================================================================
+    NotificationDTO:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        userId:
+          type: string
+          format: uuid
+        title:
+          type: string
+        body:
+          type: string
+        channel:
+          type: string
+          enum: [in_app, email, push]
+        status:
+          type: string
+          enum: [unread, read]
+        eventType:
+          type: string
+        referenceId:
+          type: string
+          format: uuid
+        metadata:
+          type: object
+        createdAt:
+          type: string
+          format: date-time
+        readAt:
+          type: string
+          format: date-time
+          nullable: true
+
+    PreferenceDTO:
+      type: object
+      properties:
+        emailNotifications:
+          type: boolean
+        pushNotifications:
+          type: boolean
+        inAppNotifications:
+          type: boolean
+        eventTypes:
+          type: object
+          additionalProperties:
+            type: boolean
+        quietHoursStart:
+          type: string
+          nullable: true
+          example: 22:00
+        quietHoursEnd:
+          type: string
+          nullable: true
+          example: 08:00
+        updatedAt:
+          type: string
+          format: date-time
+
+    UpdatePreferencesRequest:
+      type: object
+      properties:
+        emailNotifications:
+          type: boolean
+        pushNotifications:
+          type: boolean
+        inAppNotifications:
+          type: boolean
+        eventTypes:
+          type: object
+          additionalProperties:
+            type: boolean
+        quietHoursStart:
+          type: string
+          example: 22:00
+        quietHoursEnd:
+          type: string
+          example: 08:00
+
+    # =========================================================================
+    # VOICE/VIDEO SERVICE SCHEMAS
+    # =========================================================================
+    CreateCallRequest:
+      type: object
+      required:
+        - callType
+      properties:
+        chatId:
+          type: string
+          format: uuid
+          description: ID чата, к которому привязан звонок
+        callType:
+          type: string
+          enum: [audio, video, conference]
+        qualityMode:
+          type: string
+          enum: [auto, low, medium, high]
+          default: auto
+        maxParticipants:
+          type: integer
+          default: 0
+          description: 0 = unlimited
+
+    CallDTO:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        roomId:
+          type: string
+        chatId:
+          type: string
+          format: uuid
+          nullable: true
+        callType:
+          type: string
+          enum: [audio, video, conference]
+        status:
+          type: string
+          enum: [created, active, ended, recording]
+        initiatorId:
+          type: string
+          format: uuid
+        qualityMode:
+          type: string
+        maxParticipants:
+          type: integer
+        durationSec:
+          type: integer
+        startedAt:
+          type: string
+          format: date-time
+          nullable: true
+        endedAt:
+          type: string
+          format: date-time
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+
+    ParticipantDTO:
+      type: object
+      properties:
+        userId:
+          type: string
+          format: uuid
+        role:
+          type: string
+          enum: [host, participant, listener]
+        joinedAt:
+          type: string
+          format: date-time
+        audioEnabled:
+          type: boolean
+        videoEnabled:
+          type: boolean
+        screenShared:
+          type: boolean
+        isMutedByHost:
+          type: boolean
+
+    TURNDTO:
+      type: object
+      properties:
+        username:
+          type: string
+        credential:
+          type: string
+        realm:
+          type: string
+        urls:
+          type: array
+          items:
+            type: string
+            format: uri
+        ttlSec:
+          type: integer
+        expiresAt:
+          type: string
+          format: date-time
+
+    RecordingDTO:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        callId:
+          type: string
+          format: uuid
+        startedBy:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [recording, completed, failed]
+        fileUrl:
+          type: string
+          format: uri
+          nullable: true
+        fileSize:
+          type: integer
+          nullable: true
+        durationSec:
+          type: integer
+          nullable: true
+        startedAt:
+          type: string
+          format: date-time
+        completedAt:
+          type: string
+          format: date-time
+          nullable: true
+
+    SignalRequest:
+      type: object
+      required:
+        - type
+      properties:
+        type:
+          type: string
+          enum: [offer, answer, ice_candidate]
+        sdp:
+          type: string
+          description: SDP-описание (для offer/answer)
+        candidate:
+          type: string
+          description: ICE-кандидат (для ice_candidate)
+        targetId:
+          type: string
+          format: uuid
+          description: ID целевого участника (опционально)
+
+    StopRecordingRequest:
+      type: object
+      required:
+        - fileUrl
+        - fileSize
+        - mimeType
+        - storagePath
+        - durationSec
+      properties:
+        fileUrl:
+          type: string
+          format: uri
+        fileSize:
+          type: integer
+        mimeType:
+          type: string
+        storagePath:
+          type: string
+        durationSec:
+          type: integer
+
+    EncryptedSignalRequest:
+      type: object
+      required:
+        - type
+        - encryptedPayload
+      properties:
+        type:
+          type: string
+          enum: [offer, answer, ice_candidate]
+        encryptedPayload:
+          type: string
+        targetId:
+          type: string
+          format: uuid
+
+    # =========================================================================
+    # ANALYTICS SERVICE SCHEMAS
+    # =========================================================================
+    IngestEventRequest:
+      type: object
+      required:
+        - type
+        - user_id
+        - timestamp
+      properties:
+        type:
+          type: string
+          example: message_sent
+        user_id:
+          type: string
+          format: uuid
+        channel_id:
+          type: string
+          format: uuid
+        group_id:
+          type: string
+          format: uuid
+        meta:
+          type: object
+          description: Произвольные метаданные события
+        timestamp:
+          type: string
+          format: date-time
+
+    AnalyticsEventDTO:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          type: string
+        user_id:
+          type: string
+          format: uuid
+        channel_id:
+          type: string
+          format: uuid
+          nullable: true
+        group_id:
+          type: string
+          format: uuid
+          nullable: true
+        meta:
+          type: object
+        timestamp:
+          type: string
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+
+    UserActivityDTO:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        user_id:
+          type: string
+          format: uuid
+        date:
+          type: string
+          format: date
+        messages_count:
+          type: integer
+        calls_count:
+          type: integer
+        files_count:
+          type: integer
+        reactions_count:
+          type: integer
+        active_time_minutes:
+          type: integer
+
+    UserDailyMetricDTO:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        user_id:
+          type: string
+          format: uuid
+        date:
+          type: string
+          format: date
+        messages_sent:
+          type: integer
+        messages_edited:
+          type: integer
+        reactions_added:
+          type: integer
+        calls_participated:
+          type: integer
+        call_duration_seconds:
+          type: integer
+        files_uploaded:
+          type: integer
+        channels_joined:
+          type: integer
+        is_active:
+          type: boolean
+
+    ChannelDailyActivityDTO:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        channel_id:
+          type: string
+          format: uuid
+        date:
+          type: string
+          format: date
+        messages_count:
+          type: integer
+        unique_senders:
+          type: integer
+        files_count:
+          type: integer
+        reactions_count:
+          type: integer
+
+    PlatformDailyMetricDTO:
+      type: object
+      properties:
+        date:
+          type: string
+          format: date
+        daily_active_users:
+          type: integer
+        total_messages:
+          type: integer
+        total_calls:
+          type: integer
+        total_files:
+          type: integer
+        active_channels:
+          type: integer
+        new_users:
+          type: integer
+        peak_concurrent_users:
+          type: integer
+
+    PlatformWeeklyMetricDTO:
+      type: object
+      properties:
+        week_start:
+          type: string
+          format: date
+        weekly_active_users:
+          type: integer
+        total_messages:
+          type: integer
+        total_calls:
+          type: integer
+        total_files:
+          type: integer
+        active_channels:
+          type: integer
+        new_users:
+          type: integer
+
+    PlatformMonthlyMetricDTO:
+      type: object
+      properties:
+        month:
+          type: string
+          format: date
+        monthly_active_users:
+          type: integer
+        total_messages:
+          type: integer
+        total_calls:
+          type: integer
+        total_files:
+          type: integer
+        active_channels:
+          type: integer
+        new_users:
+          type: integer
+
+    GenerateReportRequest:
+      type: object
+      required:
+        - type
+        - period
+        - date_from
+        - date_to
+      properties:
+        type:
+          type: string
+          enum: [user_activity, channel_activity, platform_summary, custom]
+        period:
+          type: string
+          enum: [daily, weekly, monthly, custom]
+        date_from:
+          type: string
+          format: date
+          example: '2025-01-01'
+        date_to:
+          type: string
+          format: date
+          example: '2025-01-31'
+
+    AdminReportDTO:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          type: string
+        period:
+          type: string
+        date_from:
+          type: string
+          format: date
+        date_to:
+          type: string
+          format: date
+        status:
+          type: string
+          enum: [pending, generating, completed, failed]
+        data:
+          type: object
+        created_at:
+          type: string
+          format: date-time
+        completed_at:
+          type: string
+          format: date-time
+          nullable: true
+
+    # =========================================================================
+    # CONFIG SERVICE SCHEMAS
+    # =========================================================================
+    InstanceDTO:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        displayName:
+          type: string
+        version:
+          type: string
+        host:
+          type: string
+        port:
+          type: integer
+        protocol:
+          type: string
+        healthPath:
+          type: string
+        metadata:
+          type: object
+          additionalProperties:
+            type: string
+        enabled:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    CreateInstanceRequest:
+      type: object
+      required:
+        - name
+        - displayName
+        - version
+        - host
+        - port
+        - protocol
+        - enabled
+      properties:
+        name:
+          type: string
+          example: auth-service
+        displayName:
+          type: string
+          example: Auth Service
+        version:
+          type: string
+          example: 1.0.0
+        host:
+          type: string
+          example: auth-service
+        port:
+          type: integer
+          example: 8080
+        protocol:
+          type: string
+          example: http
+        healthPath:
+          type: string
+          example: /api/health
+        metadata:
+          type: object
+          additionalProperties:
+            type: string
+        enabled:
+          type: boolean
+          default: true
+
+    MeshRuleDTO:
+      type: object
+      properties:
+        id:
+          type: string
+        source:
+          type: string
+        target:
+          type: string
+        protocol:
+          type: string
+        sourcePort:
+          type: integer
+        targetPort:
+          type: integer
+        description:
+          type: string
+        timeout:
+          type: string
+        enabled:
+          type: boolean
+
+    CreateMeshRuleRequest:
+      type: object
+      required:
+        - source
+        - target
+        - protocol
+        - enabled
+      properties:
+        source:
+          type: string
+          example: api-gateway
+        target:
+          type: string
+          example: auth-service
+        protocol:
+          type: string
+          example: http
+        sourcePort:
+          type: integer
+        targetPort:
+          type: integer
+        description:
+          type: string
+        timeout:
+          type: string
+          example: 30s
+        enabled:
+          type: boolean
+
+    NetworkPolicyDTO:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+        source:
+          type: string
+        target:
+          type: string
+        allowedPorts:
+          type: array
+          items:
+            type: integer
+        protocol:
+          type: string
+        action:
+          type: string
+        priority:
+          type: integer
+        enabled:
+          type: boolean
+        tags:
+          type: array
+          items:
+            type: string
+
+    CreateNetworkPolicyRequest:
+      type: object
+      required:
+        - name
+        - source
+        - target
+        - action
+        - priority
+        - enabled
+      properties:
+        name:
+          type: string
+        description:
+          type: string
+        source:
+          type: string
+        target:
+          type: string
+        allowedPorts:
+          type: array
+          items:
+            type: integer
+        protocol:
+          type: string
+        action:
+          type: string
+          enum: [allow, deny]
+        priority:
+          type: integer
+        enabled:
+          type: boolean
+        tags:
+          type: array
+          items:
+            type: string
+
+    DataStoreDTO:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        storeType:
+          type: string
+          enum: [postgresql, cassandra, redis, rabbitmq, minio]
+        host:
+          type: string
+        port:
+          type: integer
+        version:
+          type: string
+        user:
+          type: string
+        database:
+          type: string
+        enabled:
+          type: boolean
+        access:
+          type: array
+          items:
+            $ref: '#/components/schemas/AccessDTO'
+
+    CreateDataStoreRequest:
+      type: object
+      required:
+        - name
+        - storeType
+        - host
+        - port
+        - user
+        - password
+        - enabled
+      properties:
+        name:
+          type: string
+        storeType:
+          type: string
+          enum: [postgresql, cassandra, redis, rabbitmq, minio]
+        host:
+          type: string
+        port:
+          type: integer
+        version:
+          type: string
+        user:
+          type: string
+        password:
+          type: string
+          format: password
+        database:
+          type: string
+        enabled:
+          type: boolean
+
+    AccessDTO:
+      type: object
+      properties:
+        service:
+          type: string
+        role:
+          type: string
+        read:
+          type: boolean
+        write:
+          type: boolean
+        admin:
+          type: boolean
+
+    TrafficRuleDTO:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+        source:
+          type: string
+        target:
+          type: string
+        condition:
+          type: string
+        action:
+          type: string
+        priority:
+          type: integer
+        rateLimit:
+          type: integer
+        enabled:
+          type: boolean
+
+    CreateTrafficRuleRequest:
+      type: object
+      required:
+        - name
+        - source
+        - target
+        - action
+        - priority
+        - enabled
+      properties:
+        name:
+          type: string
+        description:
+          type: string
+        source:
+          type: string
+        target:
+          type: string
+        condition:
+          type: string
+        action:
+          type: string
+          enum: [allow, deny, rate_limit, mirror]
+        priority:
+          type: integer
+        rateLimit:
+          type: integer
+          description: Requests per second
+        enabled:
+          type: boolean

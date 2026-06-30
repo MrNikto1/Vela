@@ -1,0 +1,443 @@
+openapi: 3.0.3
+info:
+  title: Vela Auth Service API
+  description: API сервиса аутентификации для платформы Vela
+  version: 1.0.0
+  contact:
+    name: Vela Team
+
+servers:
+  - url: http://localhost:8080
+    description: Local development server
+
+paths:
+  /api/health:
+    get:
+      tags:
+        - Health
+      summary: Health check
+      description: Returns the health status of the Vela Auth Service. Used for monitoring and load balancer health checks.
+      operationId: healthCheck
+      responses:
+        '200':
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: ok
+
+  /api/v1/auth/register:
+    post:
+      tags:
+        - Authentication
+      summary: Register a new user
+      description: Registers a new user in the system. Requires a unique email, username, and a secure password. Returns the created user profile and authentication tokens.
+      operationId: register
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+      responses:
+        '201':
+          description: User registered successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '400':
+          description: Invalid request body or missing fields
+        '409':
+          description: User already exists
+
+  /api/v1/auth/login:
+    post:
+      tags:
+        - Authentication
+      summary: Login with email and password
+      description: Authenticates a user using email and password. If 2FA is enabled for the account, the response will indicate that 2FA verification is required instead of returning tokens immediately.
+      operationId: login
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Login successful or 2FA required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+        '400':
+          description: Missing credentials
+        '401':
+          description: Invalid credentials
+        '403':
+          description: Account is locked
+
+  /api/v1/auth/refresh:
+    post:
+      tags:
+        - Authentication
+      summary: Refresh access token using refresh token
+      description: Exchanges a valid refresh token for a new access token and a new refresh token. Used to maintain user sessions without requiring re-authentication.
+      operationId: refreshToken
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshTokenRequest'
+      responses:
+        '200':
+          description: Tokens refreshed successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '401':
+          description: Invalid or expired refresh token
+
+  /api/v1/auth/logout:
+    post:
+      tags:
+        - Authentication
+      summary: Logout and revoke all refresh tokens
+      description: Logs out the currently authenticated user and revokes all active refresh tokens associated with the account, effectively ending all active sessions.
+      operationId: logout
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Logged out successfully
+        '401':
+          description: Unauthorized
+
+  /api/v1/auth/2fa/enable:
+    post:
+      tags:
+        - Two-Factor Authentication
+      summary: Enable 2FA for the current user
+      description: Initiates the Two-Factor Authentication (2FA) setup process for the current user. Returns a secret key, a QR code URL for authenticator apps, and backup recovery codes.
+      operationId: enable2FA
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: 2FA setup information
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Enable2FAResponse'
+        '401':
+          description: Unauthorized
+
+  /api/v1/auth/2fa/verify:
+    post:
+      tags:
+        - Two-Factor Authentication
+      summary: Verify 2FA code
+      description: Verifies the 6-digit 2FA code provided by the user to complete the login process or finalize 2FA setup. Returns authentication tokens upon successful verification.
+      operationId: verify2FA
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Verify2FARequest'
+      responses:
+        '200':
+          description: 2FA verified, tokens returned
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '400':
+          description: 2FA not enabled for user
+        '401':
+          description: Invalid 2FA code
+
+  /api/v1/users/me:
+    get:
+      tags:
+        - Users
+      summary: Get current user profile
+      description: Retrieves the profile information of the currently authenticated user, including email, username, display name, and 2FA status.
+      operationId: getUserProfile
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: User profile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserProfile'
+        '401':
+          description: Unauthorized
+        '404':
+          description: User not found
+    patch:
+      tags:
+        - Users
+      summary: Update current user profile
+      description: Updates the profile information of the currently authenticated user. Allows changing the display name and username. The new username must be unique.
+      operationId: updateUserProfile
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateProfileRequest'
+      responses:
+        '200':
+          description: Profile updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserProfile'
+        '400':
+          description: Invalid request
+        '401':
+          description: Unauthorized
+        '409':
+          description: Username already taken
+
+  /api/v1/users/me/change-password:
+    post:
+      tags:
+        - Users
+      summary: Change current user password
+      description: Changes the password for the currently authenticated user. Requires the current password for verification and a new password that meets security requirements.
+      operationId: changePassword
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChangePasswordRequest'
+      responses:
+        '200':
+          description: Password updated successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: Password updated successfully
+        '400':
+          description: Invalid request or wrong current password
+        '401':
+          description: Unauthorized
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Enter your JWT token
+
+  schemas:
+    RegisterRequest:
+      type: object
+      required:
+        - email
+        - password
+        - username
+        - displayName
+      properties:
+        email:
+          type: string
+          format: email
+          example: user@example.com
+        password:
+          type: string
+          format: password
+          minLength: 8
+          example: mySecurePassword123
+        username:
+          type: string
+          maxLength: 100
+          example: johndoe
+        displayName:
+          type: string
+          maxLength: 100
+          example: John Doe
+        userType:
+          type: string
+          enum: [User, Admin, Moderator]
+          default: User
+          example: User
+
+    LoginRequest:
+      type: object
+      required:
+        - email
+        - password
+      properties:
+        email:
+          type: string
+          format: email
+          example: user@example.com
+        password:
+          type: string
+          format: password
+          example: mySecurePassword123
+        deviceInfo:
+          type: string
+          example: Chrome on Windows
+
+    RefreshTokenRequest:
+      type: object
+      required:
+        - token
+      properties:
+        token:
+          type: string
+          example: eyJhbGciOiJIUzI1NiIs...
+
+    Verify2FARequest:
+      type: object
+      required:
+        - code
+      properties:
+        code:
+          type: string
+          pattern: '^\d{6}$'
+          example: '123456'
+
+    UpdateProfileRequest:
+      type: object
+      properties:
+        displayName:
+          type: string
+          maxLength: 200
+          example: John Updated
+        username:
+          type: string
+          maxLength: 100
+          example: newusername
+
+    ChangePasswordRequest:
+      type: object
+      required:
+        - currentPassword
+        - newPassword
+      properties:
+        currentPassword:
+          type: string
+          format: password
+          example: oldPassword123
+        newPassword:
+          type: string
+          format: password
+          minLength: 8
+          example: newSecurePassword456
+        confirmPassword:
+          type: string
+          format: password
+          example: newSecurePassword456
+
+    AuthResponse:
+      type: object
+      properties:
+        accessToken:
+          type: string
+          example: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+        refreshToken:
+          type: string
+          example: dGhpcyBpcyBhIHJlZnJlc2ggdG9rZW4...
+        expiresAt:
+          type: string
+          format: date-time
+          example: '2025-01-01T12:00:00Z'
+        user:
+          $ref: '#/components/schemas/UserProfile'
+
+    LoginResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: true
+        requires2FA:
+          type: boolean
+          example: false
+        authSessionId:
+          type: string
+          example: '550e8400-e29b-41d4-a716-446655440000'
+        authenticationResult:
+          $ref: '#/components/schemas/AuthResponse'
+
+    Enable2FAResponse:
+      type: object
+      properties:
+        secret:
+          type: string
+          example: JBSWY3DPEHPK3PXP
+        qrCodeUrl:
+          type: string
+          format: uri
+          example: 'otpauth://totp/Vela:user@example.com?secret=JBSWY3DPEHPK3PXP&issuer=Vela'
+        backupCodes:
+          type: array
+          items:
+            type: string
+          example: ['1234-5678', '9012-3456', '1111-2222']
+
+    UserProfile:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: '550e8400-e29b-41d4-a716-446655440000'
+        email:
+          type: string
+          format: email
+          example: user@example.com
+        username:
+          type: string
+          example: johndoe
+        displayName:
+          type: string
+          example: John Doe
+        userType:
+          type: string
+          example: User
+        mfaEnabled:
+          type: boolean
+          example: false
+        createdAt:
+          type: string
+          format: date-time
+          example: '2025-01-01T00:00:00Z'
+
+    ErrorResponse:
+      type: object
+      properties:
+        error:
+          type: string
+          example: Bad Request
+        message:
+          type: string
+          example: Email, password and display name are required
+        code:
+          type: string
+          example: AUTH_002

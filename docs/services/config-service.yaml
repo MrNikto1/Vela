@@ -1,0 +1,895 @@
+openapi: 3.0.3
+info:
+  title: Vela Config Service API
+  description: |
+    Централизованный сервис конфигурации для управления микросервисной архитектурой.
+    
+    **Функции:**
+    - Управление экземплярами сервисов (CRUD)
+    - Service Mesh правила маршрутизации
+    - Network Policies (межсервисные сетевые политики)
+    - Управление Datastore (PostgreSQL, Cassandra, Redis, RabbitMQ, MinIO)
+    - Мониторинг (Grafana)
+    - Топология сервисов
+    - Traffic rules (балансировка, rate limiting, mirroring)
+  version: 2.0.0
+  contact:
+    name: Vela Team
+
+servers:
+  - url: http://localhost:8090/api/v1
+    description: Config Service
+
+tags:
+  - name: Health
+  - name: Config Service
+
+paths:
+  /health:
+    get:
+      tags: [Health]
+      summary: Health check
+      operationId: configHealthCheck
+      responses:
+        '200':
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: ok
+
+  /config/instances:
+    get:
+      tags: [Config Service]
+      summary: Список экземпляров сервисов
+      operationId: listInstances
+      responses:
+        '200':
+          description: Список экземпляров
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/InstanceDTO'
+    post:
+      tags: [Config Service]
+      summary: Создать экземпляр сервиса
+      operationId: createInstance
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateInstanceRequest'
+      responses:
+        '200':
+          description: Экземпляр создан
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    $ref: '#/components/schemas/InstanceDTO'
+                  message:
+                    type: string
+                    example: created
+
+  /config/instances/{id}:
+    get:
+      tags: [Config Service]
+      summary: Получить экземпляр по ID
+      operationId: getInstance
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Детали экземпляра
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    $ref: '#/components/schemas/InstanceDTO'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    put:
+      tags: [Config Service]
+      summary: Обновить экземпляр
+      operationId: updateInstance
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateInstanceRequest'
+      responses:
+        '200':
+          description: Экземпляр обновлён
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    $ref: '#/components/schemas/InstanceDTO'
+    delete:
+      tags: [Config Service]
+      summary: Удалить экземпляр
+      operationId: deleteInstance
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Экземпляр удалён
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message:
+                    type: string
+                    example: deleted
+
+  /config/service-mesh:
+    get:
+      tags: [Config Service]
+      summary: Список правил service mesh
+      operationId: listMeshRules
+      responses:
+        '200':
+          description: Правила mesh
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/MeshRuleDTO'
+    post:
+      tags: [Config Service]
+      summary: Создать правило service mesh
+      operationId: createMeshRule
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateMeshRuleRequest'
+      responses:
+        '200':
+          description: Правило создано
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    $ref: '#/components/schemas/MeshRuleDTO'
+                  message:
+                    type: string
+                    example: created
+
+  /config/service-mesh/{id}:
+    delete:
+      tags: [Config Service]
+      summary: Удалить правило service mesh
+      operationId: deleteMeshRule
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Правило удалено
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message:
+                    type: string
+                    example: deleted
+
+  /config/network-policies:
+    get:
+      tags: [Config Service]
+      summary: Список сетевых политик
+      operationId: listNetworkPolicies
+      responses:
+        '200':
+          description: Сетевые политики
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/NetworkPolicyDTO'
+    post:
+      tags: [Config Service]
+      summary: Создать сетевую политику
+      operationId: createNetworkPolicy
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateNetworkPolicyRequest'
+      responses:
+        '200':
+          description: Политика создана
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    $ref: '#/components/schemas/NetworkPolicyDTO'
+                  message:
+                    type: string
+                    example: created
+
+  /config/network-policies/{id}:
+    delete:
+      tags: [Config Service]
+      summary: Удалить сетевую политику
+      operationId: deleteNetworkPolicy
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Политика удалена
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message:
+                    type: string
+                    example: deleted
+
+  /config/datastores:
+    get:
+      tags: [Config Service]
+      summary: Список хранилищ данных
+      operationId: listDataStores
+      responses:
+        '200':
+          description: Хранилища данных
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/DataStoreDTO'
+    post:
+      tags: [Config Service]
+      summary: Создать хранилище данных
+      operationId: createDataStore
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateDataStoreRequest'
+      responses:
+        '200':
+          description: Хранилище создано
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    $ref: '#/components/schemas/DataStoreDTO'
+                  message:
+                    type: string
+                    example: created
+
+  /config/datastores/{id}:
+    get:
+      tags: [Config Service]
+      summary: Получить хранилище по ID
+      operationId: getDataStore
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Детали хранилища
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    $ref: '#/components/schemas/DataStoreDTO'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      tags: [Config Service]
+      summary: Удалить хранилище
+      operationId: deleteDataStore
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Хранилище удалено
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message:
+                    type: string
+                    example: deleted
+
+  /config/datastores/{id}/access:
+    post:
+      tags: [Config Service]
+      summary: Назначить доступ к хранилищу
+      operationId: grantAccess
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - service
+                - role
+                - read
+                - write
+                - admin
+              properties:
+                service:
+                  type: string
+                role:
+                  type: string
+                read:
+                  type: boolean
+                write:
+                  type: boolean
+                admin:
+                  type: boolean
+      responses:
+        '200':
+          description: Доступ назначен
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message:
+                    type: string
+                    example: Access granted
+
+  /config/monitoring:
+    get:
+      tags: [Config Service]
+      summary: Конфигурация мониторинга
+      operationId: getMonitorConfig
+      responses:
+        '200':
+          description: Конфигурация мониторинга
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+
+  /config/topology:
+    get:
+      tags: [Config Service]
+      summary: Топология сервисов
+      operationId: getTopology
+      responses:
+        '200':
+          description: Топология
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+
+  /config/traffic:
+    get:
+      tags: [Config Service]
+      summary: Правила трафика
+      operationId: getTrafficRules
+      responses:
+        '200':
+          description: Правила трафика
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/TrafficRuleDTO'
+    post:
+      tags: [Config Service]
+      summary: Создать правило трафика
+      operationId: createTrafficRule
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateTrafficRuleRequest'
+      responses:
+        '200':
+          description: Правило создано
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    $ref: '#/components/schemas/TrafficRuleDTO'
+                  message:
+                    type: string
+                    example: created
+
+  /config/traffic/{id}:
+    delete:
+      tags: [Config Service]
+      summary: Удалить правило трафика
+      operationId: deleteTrafficRule
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Правило удалено
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message:
+                    type: string
+                    example: deleted
+
+components:
+  responses:
+    BadRequest:
+      description: Bad Request
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ConfigErrorResponse'
+    NotFound:
+      description: Not Found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ConfigErrorResponse'
+
+  schemas:
+    ConfigErrorResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: false
+        error:
+          type: string
+        code:
+          type: string
+
+    InstanceDTO:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        displayName:
+          type: string
+        version:
+          type: string
+        host:
+          type: string
+        port:
+          type: integer
+        protocol:
+          type: string
+        healthPath:
+          type: string
+        metadata:
+          type: object
+          additionalProperties:
+            type: string
+        enabled:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    CreateInstanceRequest:
+      type: object
+      required:
+        - name
+        - displayName
+        - version
+        - host
+        - port
+        - protocol
+        - enabled
+      properties:
+        name:
+          type: string
+        displayName:
+          type: string
+        version:
+          type: string
+        host:
+          type: string
+        port:
+          type: integer
+        protocol:
+          type: string
+        healthPath:
+          type: string
+        metadata:
+          type: object
+          additionalProperties:
+            type: string
+        enabled:
+          type: boolean
+          default: true
+
+    MeshRuleDTO:
+      type: object
+      properties:
+        id:
+          type: string
+        source:
+          type: string
+        target:
+          type: string
+        protocol:
+          type: string
+        sourcePort:
+          type: integer
+        targetPort:
+          type: integer
+        description:
+          type: string
+        timeout:
+          type: string
+        enabled:
+          type: boolean
+
+    CreateMeshRuleRequest:
+      type: object
+      required:
+        - source
+        - target
+        - protocol
+        - enabled
+      properties:
+        source:
+          type: string
+        target:
+          type: string
+        protocol:
+          type: string
+        sourcePort:
+          type: integer
+        targetPort:
+          type: integer
+        description:
+          type: string
+        timeout:
+          type: string
+        enabled:
+          type: boolean
+
+    NetworkPolicyDTO:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+        source:
+          type: string
+        target:
+          type: string
+        allowedPorts:
+          type: array
+          items:
+            type: integer
+        protocol:
+          type: string
+        action:
+          type: string
+        priority:
+          type: integer
+        enabled:
+          type: boolean
+        tags:
+          type: array
+          items:
+            type: string
+
+    CreateNetworkPolicyRequest:
+      type: object
+      required:
+        - name
+        - source
+        - target
+        - action
+        - priority
+        - enabled
+      properties:
+        name:
+          type: string
+        description:
+          type: string
+        source:
+          type: string
+        target:
+          type: string
+        allowedPorts:
+          type: array
+          items:
+            type: integer
+        protocol:
+          type: string
+        action:
+          type: string
+          enum: [allow, deny]
+        priority:
+          type: integer
+        enabled:
+          type: boolean
+        tags:
+          type: array
+          items:
+            type: string
+
+    DataStoreDTO:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        storeType:
+          type: string
+          enum: [postgresql, cassandra, redis, rabbitmq, minio]
+        host:
+          type: string
+        port:
+          type: integer
+        version:
+          type: string
+        user:
+          type: string
+        database:
+          type: string
+        enabled:
+          type: boolean
+        access:
+          type: array
+          items:
+            $ref: '#/components/schemas/AccessDTO'
+
+    CreateDataStoreRequest:
+      type: object
+      required:
+        - name
+        - storeType
+        - host
+        - port
+        - user
+        - password
+        - enabled
+      properties:
+        name:
+          type: string
+        storeType:
+          type: string
+          enum: [postgresql, cassandra, redis, rabbitmq, minio]
+        host:
+          type: string
+        port:
+          type: integer
+        version:
+          type: string
+        user:
+          type: string
+        password:
+          type: string
+          format: password
+        database:
+          type: string
+        enabled:
+          type: boolean
+
+    AccessDTO:
+      type: object
+      properties:
+        service:
+          type: string
+        role:
+          type: string
+        read:
+          type: boolean
+        write:
+          type: boolean
+        admin:
+          type: boolean
+
+    TrafficRuleDTO:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+        source:
+          type: string
+        target:
+          type: string
+        condition:
+          type: string
+        action:
+          type: string
+        priority:
+          type: integer
+        rateLimit:
+          type: integer
+        enabled:
+          type: boolean
+
+    CreateTrafficRuleRequest:
+      type: object
+      required:
+        - name
+        - source
+        - target
+        - action
+        - priority
+        - enabled
+      properties:
+        name:
+          type: string
+        description:
+          type: string
+        source:
+          type: string
+        target:
+          type: string
+        condition:
+          type: string
+        action:
+          type: string
+          enum: [allow, deny, rate_limit, mirror]
+        priority:
+          type: integer
+        rateLimit:
+          type: integer
+        enabled:
+          type: boolean
